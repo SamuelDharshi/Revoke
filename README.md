@@ -1,0 +1,737 @@
+# Revoke
+
+**An allowance for your AI agent that you can take back instantly.**
+
+Revoke is a Soroban smart account on Stellar. A person (the owner) keeps the
+funds and gives an AI agent a spending allowance: a daily budget, a per-call
+cap, a rate limit, a list of merchants with a daily cap each, one allowed
+token and an expiry date. The agent pays for APIs over **x402** from that account. It never holds
+the money, and the owner can revoke or freeze it in one transaction.
+
+For paid data whose quality matters, the agent can pay **into escrow**
+instead: the money is held by a second contract until the agent checks the
+answer. A good answer releases it to the merchant; a bad one is disputed and a
+judge, named in the deal, decides. If the agent says nothing, the merchant
+claims it after a short window.
+
+It is built on **Protocol 27 "Zipper" delegated authentication**: the agent
+signs as a *delegate* of the smart account, and the account's `__check_auth`
+decides whether that signature may move money.
+
+**How people use it:** an owner creates an account and gives an agent its
+allowance from a web page, approving each step in the Varial wallet (no Rust
+or Stellar CLI). An agent pays through a small JavaScript library, the
+`stellar revoke` CLI, or an MCP server that gives Claude, Cursor and other MCP
+clients a pay tool. Merchants keep the official x402 middleware.
+
+**Who it's for:** anyone running an AI agent that pays for things.
+
+| User | Their problem | What Revoke gives them |
+|---|---|---|
+| Developer with an agent that buys API data over x402 | A bug or a bad prompt can drain a wallet the agent holds | A hard daily cap, a per-payment cap, a rate limit and an approved-merchant list the agent cannot get around |
+| Startup running several agents | Shared keys, no per-agent budgets, painful offboarding | One account, a separate allowance per agent, one-click revoke |
+| Agent platform hosting agents for customers | Holding customer funds is a liability | Customers keep the funds; the platform can only sign within each customer's rules |
+| Finance or security team | No audit trail or emergency stop for AI spending | Every payment and policy change on-chain, a guardian that can freeze but not spend |
+
+Why Stellar: payments settle in seconds, with fees of 0.0017 to 0.0077 XLM for
+the testnet x402 payments below (paid by the facilitator; opening an escrow
+deal cost 0.014 to 0.025 XLM), x402 is live
+on Stellar, and Protocol 27's delegated auth lets a smart account trust an
+agent's ordinary key without giving it the funds.
+
+## What works today (testnet)
+
+| Piece | Status |
+|---|---|
+| Smart account with Zipper delegated auth: grant, scope, expire, revoke | ✅ deployed, 30 contract tests |
+| Policies: daily budget, per-call cap, **on-chain sliding-window rate limit**, merchant allowlist with per-merchant daily caps, single allowed token | ✅ enforced in `__check_auth` |
+| Several agents per account, each with its own allowance | ✅ |
+| Classic Stellar assets through their Stellar Asset Contract, including ones that need trustlines (`npm run setup -- --asset …`) | ✅ native XLM, and TESTDOLLAR, a test asset with trustlines like USDC, both paid end to end (hashes below) |
+| Circle's testnet USDC | ⚠️ setup adds the trustlines and stops until the owner has USDC from the faucet; not yet run with faucet USDC |
+| Owner key rotation (`set_owner`, both keys sign), guardian replacement, fund and withdraw | ✅ |
+| Refused payments say which rule refused them | ✅ e.g. "3 is over the 2 per-payment cap" |
+| Agent pays x402 endpoints from the smart account | ✅ real testnet payments (hashes below) |
+| x402 facilitator that accepts Zipper delegated credentials | ✅ local, extends the official `@x402/stellar` one (see *How x402 works here*) |
+| Explorer: every agent, payment and policy change, labelled by rail, on a landing page plus owner console pages | ✅ `http://localhost:4000` (console at `/console/`) |
+| Owner console in the explorer: grant, revoke, freeze, unfreeze, accept or dispute escrow deals, add money and take it out | ✅ with the local demo key for the demo account, or signed in the owner's wallet (Varial, formerly Freighter), which browser tests have so far covered only with a stand-in wallet; taking money out through a wallet needs a Protocol 27 signature (see Limitations); refuses requests from other websites |
+| **Create an account with a wallet** (`/console/create.html`): test XLM from friendbot, then create the account from the code already on testnet, add money, turn on escrow and give an agent an allowance, each one transaction the wallet signs | ✅ run end to end on testnet by a browser test with a stand-in wallet holding a throwaway key (hashes below); not yet clicked through in Varial itself |
+| One console for many Revoke accounts: the demo account and accounts created on the Create page, each with its own events, watcher and alerts | ✅ up to 25; the console refuses contracts that do not run the Revoke account code |
+| **MCP server** (`npm run mcp`): `revoke_status`, `revoke_pay`, `revoke_pay_escrow`, `revoke_deal` for Claude, Cursor and other MCP clients | ✅ real testnet payments driven by the MCP SDK's own stdio client (hashes below); not yet tried inside Claude Desktop or Cursor |
+| **Standalone facilitator** (`npm run facilitator`): the standard x402 facilitator API for any merchant's `HTTPFacilitatorClient` | ✅ settled a real testnet payment over HTTP; runs on your machine, nobody hosts it |
+| npm package for agent developers: `revoke/pay`, `revoke/escrow`, `revoke/facilitator`, the `revoke-mcp` and `stellar-revoke` commands | ⚠️ `npm pack` builds it, and it installs and runs in a fresh project; not published |
+| Alerts on unusual spending with automatic freeze | ✅ guardian key freezes on a payment burst; alerts (no freeze) for the same price paid to one merchant 4 times in 30 min, and for disputes |
+| **Escrow with a judge**: the agent pays into a deal, checks the answer, then accepts or disputes; a judge settles disputes; the merchant claims after the window if nobody acts | ✅ second contract `revoke-escrow`, 15 tests, plus 10 integration tests in the account; paid end to end on testnet (hashes below) |
+| Agent checks the answer before accepting (status, JSON, required fields, freshness) | ✅ `app/src/checks.mjs` |
+| Duplicate guard: the same paid GET within 10 minutes is answered from memory instead of paying again | ✅ in the x402 client |
+| Stellar CLI plugin (`stellar revoke …`) for agent checkout and owner controls | ✅ |
+| JavaScript unit tests, and a GitHub Actions workflow that runs both test suites and builds the contracts | ✅ 25 tests, `npm test` |
+| Stellar wallets other than Varial (xBull, LOBSTR, …), passkey sign-in | ❌ **not done**, see *Limitations* |
+| **MPP payments** | ❌ **not done**, see *Limitations* |
+| **Noir proof that a payment followed the policy** | ❌ **not done** |
+| `queryEvents` indexing | ⚠️ uses `getEvents`, see *Limitations* |
+
+## On-chain evidence (Stellar testnet)
+
+All transactions below were made by this code during the hackathon, and each
+was checked as successful on Horizon. Each section says which deployment it
+belongs to.
+
+### Current deployment: account with escrow
+
+- Revoke account: [`CBYYDA6OGPFMGXFWYGTJ6PPUYARR47EYYFMCODACNPMUATZQUU65BQR7`](https://stellar.expert/explorer/testnet/contract/CBYYDA6OGPFMGXFWYGTJ6PPUYARR47EYYFMCODACNPMUATZQUU65BQR7)
+- Escrow contract: [`CD2GB24KT7FBQUQ2VG4E6XGEVZBKDOGQBI2BS6GFQRW66JB3T7IROTCZ`](https://stellar.expert/explorer/testnet/contract/CD2GB24KT7FBQUQ2VG4E6XGEVZBKDOGQBI2BS6GFQRW66JB3T7IROTCZ), set on the account with `set_escrow` in [`c512f587…`](https://stellar.expert/explorer/testnet/tx/c512f587fd8bf63fccaafbc5b5512b20594efb23099d2bded6c303e5db956936)
+- Judge key: `GDKU2UBUDYIWS4OVQ42K5GLYNCJ7TOQWN5LUGLZWDYRCBZGFGK3FMXKK`; escrow window 120 s
+- Token: native XLM through its Stellar Asset Contract, `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`
+- Agent key (delegate): `GDYPOVVBPHVWKAW4PQ3GLA3DQCUZF5IZMMFFJQUCN7TZEFJKG3IKOMYL`
+
+| What | Transaction |
+|---|---|
+| x402 payment, Merchant A, 0.5 XLM | [`673d5f29…`](https://stellar.expert/explorer/testnet/tx/673d5f29e9628ef744190c842abc844ef45c88818ec1828ba1edf0a1b27ef553) |
+| x402 payment, Merchant B, 1 XLM | [`94dbced1…`](https://stellar.expert/explorer/testnet/tx/94dbced1574645da59ea05b8662bb6e29047177d3f854b6c778149d669434f1d) |
+| Escrow deal #1 opened: 0.5 XLM from the account into escrow for Merchant A (`pay_escrow`, signed by the agent, submitted by the merchant's facilitator) | [`b34619c9…`](https://stellar.expert/explorer/testnet/tx/b34619c914854923a307493a81f75add53a074b4eecf6618b66a4906dfa56b47) |
+| Deal #1 accepted: the agent checked the answer, the guardian key relayed the accept, Merchant A is paid | [`ba1b734e…`](https://stellar.expert/explorer/testnet/tx/ba1b734e645d8aab00a7449b9faf01af57e448449cdff095221d6d124c0c2e39) |
+| Deal #2 opened: 1 XLM for Merchant B's news, which is deliberately two days old | [`e4dfbbf6…`](https://stellar.expert/explorer/testnet/tx/e4dfbbf689c5b0ead275023910a740abaa158d40c5d7d4d889953d94d462d1c2) |
+| Deal #2 disputed: the agent's check found the data stale | [`90a81307…`](https://stellar.expert/explorer/testnet/tx/90a81307f972374a1335854705f1c55d3e900c3f2bc633d448e3879a93f573ef) |
+| Deal #2 refunded by the judge key: the 1 XLM goes back to the Revoke account | [`421a8e5f…`](https://stellar.expert/explorer/testnet/tx/421a8e5f96b41cde89e34962f1a87307ca1f6ea5742a9be4be688962d693c932) |
+| Deal #3 opened, then left alone by the agent | [`247f226a…`](https://stellar.expert/explorer/testnet/tx/247f226a25f6c2beb0820fb5b760e59f4bd9f7a37f0a8f1cd6ebeff85103128c) |
+| Deal #3 claimed by the merchant's server after the 120 s window (`claim` needs no signature) | [`465a73a4…`](https://stellar.expert/explorer/testnet/tx/465a73a40204c005320a42469cf4e701eeb20bf03ff4273665aff5722fd8b9f1) |
+| Watcher auto-freezes the account after 3 payments in 60 s (guardian key) | [`800fffdb…`](https://stellar.expert/explorer/testnet/tx/800fffdb295ccfd1d019772cef04147d19747efa35a1dc9009cf4a41ef5b9daa) |
+| Owner unfreezes (`stellar revoke unfreeze`) | [`5735ff98…`](https://stellar.expert/explorer/testnet/tx/5735ff982b592aa41a871cdcf43e3c8a2ac83e3d5f082e0c37f6fa55978ba647) |
+
+A later full `npm run demo` on the same deployment: x402 payments to A and B ([`363a3e20…`](https://stellar.expert/explorer/testnet/tx/363a3e20f0425a74c36495bd24072b16d6996b95d91a9d32e93ecdce90885554), [`19f43408…`](https://stellar.expert/explorer/testnet/tx/19f434080e907eec4b2a0f606837efab0164278825a6847e8d51901cdd89a051)); deal #4 opened and accepted ([`8586cfb1…`](https://stellar.expert/explorer/testnet/tx/8586cfb1e3dd7460acb06512517f7bdac1dbf6e88344613a3d9913b28feb2278), [`b863c699…`](https://stellar.expert/explorer/testnet/tx/b863c6993cbd618ed7998f0f6ccea2d237746a1a0f236a32022dd99ecdc9f8e3)); deal #5 opened and disputed ([`b4a19f5b…`](https://stellar.expert/explorer/testnet/tx/b4a19f5b67607e880a70066a58214560fcc63dcec18a15242b0def3da6a27817), [`220d0b1b…`](https://stellar.expert/explorer/testnet/tx/220d0b1bf8c5c4f2ae3be4fa4ac7f3ef05dfba076c8ec2ee48e555b84a8b3869)). Deal #5 was
+left disputed on 24 December 2026 for the judge step
+(`stellar revoke judge 5 refund`).
+
+`stellar revoke` run from a clean copy of the repository with no `app/.env`,
+given only `REVOKE_CONTRACT` and `AGENT_SECRET` (this account's agent key) in
+the environment: an x402 payment to Merchant A
+([`91b421d1…`](https://stellar.expert/explorer/testnet/tx/91b421d1cd998433595e0b93dea8b4a3cb9b1254f1d0fd14e7e02075f19fcb11)), then deal #11 opened and accepted
+([`cbbe1659…`](https://stellar.expert/explorer/testnet/tx/cbbe1659671b3e5a2ece6afdadf85ba1ff162f18dbbe9c0f0e4ebd614d6a2e13), [`d5a01d07…`](https://stellar.expert/explorer/testnet/tx/d5a01d072e07157da55a7ede1d427a509dc7cf5c13777b3f2d28c03eaeb183fe)).
+
+Opening a deal cost the facilitator 0.014 to 0.025 XLM in fees; settling it,
+0.0008 to 0.014 XLM. An escrow contract deployed first,
+[`CBSDU7QD…`](https://stellar.expert/explorer/testnet/contract/CBSDU7QDCVLCU5XWGXNLU3S5N7N36VRYFDZ5XFJCXMOQCFTTVC4JDSMO),
+was set on the account and then replaced before any deal was opened: with its
+long storage lifetimes, simulating the first deal showed a 6.4 XLM fee, mostly
+rent (about 2.8 XLM of it was a one-time extension of the contract's code).
+
+### An account created on the wallet page (same contract code)
+
+The *Create account* page was run end to end on 24 December 2026 by a browser
+test, with a **stand-in wallet**: the page's wallet library was replaced by a
+script that signs with a throwaway test key. Every request the page sent was
+real, and so is every transaction below, but the owner-side ones were
+script-signed by that stand-in, not signed in Varial. Both throwaway keys were
+deleted after the tests, so this account can no longer be managed; it stays on
+testnet as a record.
+
+- Revoke account: [`CDKYVGKHVNBXAV4QM774QHGUFVA7YNUAEIFTGI62LEGR74GZCZ3H3EXT`](https://stellar.expert/explorer/testnet/contract/CDKYVGKHVNBXAV4QM774QHGUFVA7YNUAEIFTGI62LEGR74GZCZ3H3EXT), deployed from the account code already on testnet (wasm `ba7162bd…`, the code of `CBYYDA6O…`); the escrow contract and judge are the current deployment's
+- Owner (stand-in wallet, throwaway key): `GD4NIBG7SQGT2A5772B2SULKC3E7HRSAFXIV2P2PN57KYAYDYSJL4DCQ`
+- Agent (throwaway key): `GBNTH52DUMIZBRARWV2WHTGFHQO7GXW2LSIQHWX4UY5HO4M35JRY7RD6`
+- Guardian: this console's watcher, `GCMXLMXDAMYL4P5IHQ7IWJJIN5PEZYE6UE63OB5J5CM4RWK7E2LR656E`
+
+**Owner side**, script-signed by the stand-in wallet through the same console requests a wallet user's page sends:
+
+| What | Transaction |
+|---|---|
+| Create the account (page step 3, guardian: the watcher) | [`0fe1157b…`](https://stellar.expert/explorer/testnet/tx/0fe1157be9d798d077c17ac78d2c2320cf1b214a0345a376e58a569c298bdb92) |
+| Add 20 XLM (step 4) | [`4898fe8f…`](https://stellar.expert/explorer/testnet/tx/4898fe8f0a49df03b9f0754c0032e6c8fc6ad1cd723606ea3b484c4dd7bc1849) |
+| Turn on escrow with the project's judge, 120 s (step 5) | [`fc25f088…`](https://stellar.expert/explorer/testnet/tx/fc25f088a2c49b37982b536511ffddb40823b488af6a2ee91c03596aa9d4daa8) |
+| Open the agent's new address with 2 XLM (step 6) | [`cf9bff23…`](https://stellar.expert/explorer/testnet/tx/cf9bff2340c3b0044640a2b221f41dd5d128739cdefbe7bb78d49da149bb49a3) |
+| Give the agent its allowance: 10 XLM a day, 2 per payment, Merchants A and B at 5 a day, 3 payments a minute, 30 days (step 6) | [`f3180859…`](https://stellar.expert/explorer/testnet/tx/f3180859766a7397b2e94271a2993013a2421dbf9a612b517571db443f6fc733) |
+| Console *Add money*, 1 XLM (two runs) | [`7f2a2fc6…`](https://stellar.expert/explorer/testnet/tx/7f2a2fc6d0e50d1b86dc5d37dd13e1fcff332cd64c421b766b94a77588a4226a), [`3cc60b67…`](https://stellar.expert/explorer/testnet/tx/3cc60b67bf6a2cc374c1d1c11650bfc4da013b08c108b1dd5386561146f00073) |
+| Console *Take out*, 0.5 XLM: the wallet signed the account's Protocol 27 delegated authorization, then the transaction | [`79dc459b…`](https://stellar.expert/explorer/testnet/tx/79dc459bf03a83a2e16f6d6d9fd53e6aa2bef285e246c4c7fe3031b542e9086c) |
+| Unfreeze after the watcher's freeze | [`2964e11c…`](https://stellar.expert/explorer/testnet/tx/2964e11c23f7f2d3601cd1a1875ecab194edf8436c4ef59b0b81aedd978ef66a) |
+
+**Agent side**, signed by the agent's key through the app's own library, the path any agent uses (only `REVOKE_CONTRACT` and `AGENT_SECRET` set). x402 payments and escrow deposits were submitted by the facilitator; accepts and disputes were relayed by the console's watcher key:
+
+| What | Transaction |
+|---|---|
+| x402 payment, Merchant A, 0.5 XLM | [`dd94625c…`](https://stellar.expert/explorer/testnet/tx/dd94625c8e9e315426561844c608a21bf8ac6b2232d9ca02c1ed1ceb7271a691) |
+| Escrow deal #7 opened, then accepted | [`6bc4abe9…`](https://stellar.expert/explorer/testnet/tx/6bc4abe9429912f6a228438c879c4405445373532ddc14e873b640cd18e43c54), [`faee6655…`](https://stellar.expert/explorer/testnet/tx/faee6655f219ddd853e6d76e398e57395f13ff81cbba75a510a0bdfc276f8170) |
+| Escrow deal #8 opened for stale news, then disputed | [`c48ef4f6…`](https://stellar.expert/explorer/testnet/tx/c48ef4f6ae9157c8266dfe22e4b78e64c1477ddd17db7b6017f6e8386896b587), [`009b183f…`](https://stellar.expert/explorer/testnet/tx/009b183f04f0e3c158ab703d2908bdade91a70b9ed5be2c79e7d2b22ce2c03aa) |
+| Three payments within a minute | [`ae83bbdb…`](https://stellar.expert/explorer/testnet/tx/ae83bbdb7dba8c9df8ac63922f0568bd720796bd71a766994ed30b52ae7edca4), [`fe5eead5…`](https://stellar.expert/explorer/testnet/tx/fe5eead570d1e552e4cf80f0db72a63fa24f177751d9ffa39c1f675332884719), [`2f77aa66…`](https://stellar.expert/explorer/testnet/tx/2f77aa6611e50b190540229632ed8bfd0e9a8fc9c7645ed08a2a111a0868a978) |
+| From the MCP server, `revoke_pay`: x402 payment, Merchant A | [`54423f93…`](https://stellar.expert/explorer/testnet/tx/54423f9341dbd91eb46c283d76d78e1adb48453e5f64bed228cb06ce66216ac3) |
+| From the MCP server, `revoke_pay_escrow`: deal #9 opened and accepted | [`20be13f4…`](https://stellar.expert/explorer/testnet/tx/20be13f43afeaf6fe7ac86e8cc4617a70781850610b918088518f7a6443d6cf3), [`64515c7e…`](https://stellar.expert/explorer/testnet/tx/64515c7e6f9d1a9611caadcdc90a1ad2af0a0262e4736bb2c4cb2919cb3b004b) |
+| From the MCP server run in a clean copy of the repository with no `app/.env`, given only the two settings: x402 payment, then deal #10 opened and accepted | [`b1acb89d…`](https://stellar.expert/explorer/testnet/tx/b1acb89dceb953aa92e0ada87e1add0355da958d13d0d7d8a8eacfef7134033c), [`1c502a7d…`](https://stellar.expert/explorer/testnet/tx/1c502a7d531d6f25dddfab7b79edfed36f7fd43510286b38eeb0bd92d4d54368), [`a96c5b7d…`](https://stellar.expert/explorer/testnet/tx/a96c5b7de60f57a516092e903b03caf74dddc600404b1d753297f630750192b0) |
+| Settled by the standalone facilitator over HTTP: x402 payment, Merchant B, 1 XLM | [`9f267cfb…`](https://stellar.expert/explorer/testnet/tx/9f267cfbbf8834b62349e9469e858afb0eb17ad8ced65f6acfa03082718e0fdc) |
+
+**Other keys:**
+
+| What | Transaction |
+|---|---|
+| The watcher, this account's guardian, froze it after the three payments | [`55efe9ea…`](https://stellar.expert/explorer/testnet/tx/55efe9eaf6e8e82a36e135fb62f18c3d4b284b71a2fb5d2c05e8fd6ccecbe214) |
+| The judge key refunded deal #8 to the account (`stellar revoke judge 8 refund`) | [`0ee5e7b5…`](https://stellar.expert/explorer/testnet/tx/0ee5e7b599c396fecf64ec47ae1add94cef1be6bad144cb52dd91a4383280b9f) |
+
+Refused with no transaction, each with the rule read from this account's own
+state: Merchant C ("this merchant is not on the agent's allowed list"), a
+3 XLM report ("3 is over the 2 per-payment cap"), and a payment while frozen
+("the account is frozen").
+
+### Earlier deployment: account without escrow
+
+This contract has no escrow. It has the most owner actions.
+
+- Revoke contract: [`CDU5B7IKA4ZRKD54PYZOKKKMK7V6D5EQZXWZ7OFJNR7TVX5K6VCVU3CM`](https://stellar.expert/explorer/testnet/contract/CDU5B7IKA4ZRKD54PYZOKKKMK7V6D5EQZXWZ7OFJNR7TVX5K6VCVU3CM)
+- Token: native XLM through its Stellar Asset Contract, `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`
+- Agent keys (delegates): `GDYPOVVBPHVWKAW4PQ3GLA3DQCUZF5IZMMFFJQUCN7TZEFJKG3IKOMYL`, and a second agent `GDHXGP…` granted and revoked from the owner console
+
+| What | Transaction |
+|---|---|
+| x402 payment, Merchant A, 0.5 XLM | [`f99dccd9…`](https://stellar.expert/explorer/testnet/tx/f99dccd96151f07f59d4801e624f0d5b4023e87d0548963c331889934e2a7ad9) |
+| x402 payment, Merchant B, 1 XLM | [`f4e5d866…`](https://stellar.expert/explorer/testnet/tx/f4e5d866640c7b0da04abededba71a9804fc22ccd2e747b9eb4c002a14a3ad10) |
+| Burst: 3 payments (the rate limit's maximum); the 4th is refused with "rate limit: at most 3 payments in any 60s" | [`d7a11a24…`](https://stellar.expert/explorer/testnet/tx/d7a11a241c04674f301fe3f189f8c6df966bd62d9704dd85e9048bd6bb2ef211), [`7f135e6c…`](https://stellar.expert/explorer/testnet/tx/7f135e6ce2d872215803ebfc800554c173cdd95adfec6023ba194ccc14f31e94), [`7edefd10…`](https://stellar.expert/explorer/testnet/tx/7edefd102bcf9093883b6b8f974fb6c97eb78d5ab26e8a314d269656eaf5384f) |
+| Watcher auto-freezes the account (guardian key) | [`d366da2a…`](https://stellar.expert/explorer/testnet/tx/d366da2ac842a59dad77564018cd69b43dd97f7e65753945ad05cfe809fdc008) |
+| Owner unfreezes | [`98ade2eb…`](https://stellar.expert/explorer/testnet/tx/98ade2eb2a03f6718a15c26f1b8c79daf8176d1a2f32e346f6e67cf1ee140e2f) |
+| Owner withdraws 5 XLM (`stellar revoke withdraw 5`) | [`9bcdb636…`](https://stellar.expert/explorer/testnet/tx/9bcdb636b70e5cb29e4c709fc011bc30a6a080619903732c5497a6b7efba58c8) |
+| Owner funds 5 XLM back (`stellar revoke fund 5`) | [`d3b8d216…`](https://stellar.expert/explorer/testnet/tx/d3b8d216b9f1f33d0c3b1c499562b832ec96d11553454cd443d12bed0ebf7d0b) |
+| Owner replaces the guardian, then restores it (`stellar revoke guardian`) | [`f86c328a…`](https://stellar.expert/explorer/testnet/tx/f86c328a97c45442cb853b58619e6927b84f82743ee289907358a67b9d129ae7), [`b6dc2680…`](https://stellar.expert/explorer/testnet/tx/b6dc2680a01001dca4ce6c75b3bae56862fda677eeec5f7775a001f25390ba7a) |
+| Owner console: grant a second agent (3 XLM/day, 2 payments/min) | [`f533194e…`](https://stellar.expert/explorer/testnet/tx/f533194e294b26982d63d62730090288be2c6b4adf8b4b7fbdfa0acfb52b8f59) |
+| Owner console: revoke the second agent | [`427fe4b5…`](https://stellar.expert/explorer/testnet/tx/427fe4b593101de6faa1a747080963f7a0afe1fc0215b209e3853fce3c291df3) |
+
+Blocked payments (over the per-call cap, merchant not on the list, while
+frozen, after revoke) never reach the chain: they fail when the transaction
+is simulated, because simulation runs the contract's `__check_auth`.
+
+### Earlier deployment: the same flow with a trustline asset
+
+`npm run setup -- --asset testdollar` issues TESTDOLLAR from a test key that setup creates,
+adds trustlines for the owner and the merchants, and deploys a new Revoke
+account that holds and pays in it. TESTDOLLAR is a test asset, not USDC; it
+behaves like USDC on Stellar (a classic asset with an issuer and trustlines).
+
+- Revoke contract: [`CA2QDAPIREMR2FKBDCVLSAYRDNOSBNRWMCBNK3QFYIIFRRADHSR2CXKR`](https://stellar.expert/explorer/testnet/contract/CA2QDAPIREMR2FKBDCVLSAYRDNOSBNRWMCBNK3QFYIIFRRADHSR2CXKR)
+- Token: TESTDOLLAR issued by `GAAO24VBTADTFUE2FRX5QX4QDWICCCRAFEYTH3VESYFDHLSYUE6N6HQ5`, Stellar Asset Contract `CCXXRPNTLHGFBIXVVBKASWKKV3Y72ARSZ72ZEEUR7KX6WLDH4U7CYEWK`
+
+| What | Transaction |
+|---|---|
+| x402 payment, Merchant A, 0.5 TESTDOLLAR | [`3d9dae84…`](https://stellar.expert/explorer/testnet/tx/3d9dae84c7d76af791475e2075f89329c0370554724e9e64f343a633271dce93) |
+| x402 payment, Merchant B, 1 TESTDOLLAR | [`0352b2e9…`](https://stellar.expert/explorer/testnet/tx/0352b2e92f6a77407685c6a7db8ce812f546433aec2484d76fdddd7ef5a5ec4e) |
+
+In the same run the 3-TESTDOLLAR report (over the per-call cap) and Merchant C
+(not on the list) were refused.
+
+Both setups (without escrow) were run from a clean export of this repository with the commands
+under *How to run*. The XLM run deployed
+[`CBSECAZT…K36A`](https://stellar.expert/explorer/testnet/contract/CBSECAZT3YG2F32ZIBMWK63OVR4R47H6NSO7J7K53RT6DVGQRXM7K36A)
+and paid [`87383f5c…`](https://stellar.expert/explorer/testnet/tx/87383f5c8e7501cfac5592180bdbb02af706cbe687c66c4d0af014f8d3dceb29) and
+[`df1e2ba7…`](https://stellar.expert/explorer/testnet/tx/df1e2ba74d4a695304d0a2f2d48db190cb99d2ed15bb3253ead8f784fb87c06a).
+
+### Earlier versions
+
+Earlier versions of the contract, from before the rate limit and the fixes
+listed under *Changes during the hackathon*, are at
+[`CDKUDUM3…GRJE`](https://stellar.expert/explorer/testnet/contract/CDKUDUM3H32K6E7ZQ4HUVFRN2UYWP4RZ6DNLAA76VZDFQWWFSGILGRJE),
+[`CBGQZ3VB…G4Z`](https://stellar.expert/explorer/testnet/contract/CBGQZ3VBT6Z2N2G5PKUIYZVN7PFPGBHOSMGXOH7LWN36PCXANXGWGG4Z) and
+[`CC7HJUDP…OWP`](https://stellar.expert/explorer/testnet/contract/CC7HJUDPV3E3BHWGXRXKVJJZNOFUOSZE7ISJUSB4HVCOIA24G6S23OWP),
+with CLI checkout, revoke and re-grant transactions from the first round of testing.
+
+## How to run
+
+Two ways in: create **your own account with a wallet** (needs only Node), or
+run **the full local demo** (Node, Rust and the Stellar CLI; it makes every
+key and deploys both contracts). Everything runs on testnet; no real money.
+
+Get the code first; the commands below start in the `Revoke` folder:
+
+```bash
+git clone https://github.com/SamuelDharshi/Revoke
+cd Revoke
+```
+
+### Your own account, with a wallet
+
+Needs Node 22.12+ and the [Varial](https://varialwallet.com/) browser wallet
+(the Stellar Development Foundation's wallet, formerly Freighter) on Testnet.
+
+```bash
+cd app && npm install
+npm run explorer       # then open http://localhost:4000/console/create.html
+```
+
+Seven steps: connect the wallet, get test XLM from friendbot, create the
+account (deployed from the Revoke account code already on testnet), add money,
+turn on escrow (optional), give your agent an allowance, then copy the two
+settings your agent needs (`REVOKE_CONTRACT`, `AGENT_SECRET`). Each step that
+changes the account is one transaction, approved in the wallet. The console
+builds each transaction and relays the signed one; it never sees a secret key. The account then shows up on the console's
+other pages.
+
+With no `app/.env` (a fresh clone), the console has no demo account and no
+watcher: you are your account's only guardian, and escrow accepts and disputes
+need a console with a relay key (the full demo's) or `ESCROW_RELAY` pointing
+at one. To pay, your agent needs merchants whose facilitator understands
+Revoke accounts, such as the demo's.
+
+### The full local demo
+
+**Needs:** Node 22.12+, Rust with the `wasm32v1-none` target, and Stellar CLI
+30.x (`stellar --version`).
+
+```bash
+# 1. Tests
+cargo test                   # 45 contract tests (account 30, escrow 15)
+(cd app && npm install && npm test)   # 25 JavaScript tests, no network
+
+# 2. App
+cd app
+npm install
+npm run setup          # creates + funds testnet keys (owner, agent, guardian, judge, facilitator,
+                       # merchants), builds and deploys both contracts, funds the account with
+                       # 100 XLM, grants the agent, connects the escrow, writes app/.env
+                       # (a few minutes the first time, while the contracts compile)
+
+# 3. Demo, one command
+npm run demo           # starts the merchants and the explorer, runs the agent:
+                       # 2 x402 payments go through, a repeated request is answered from
+                       # memory, 2 are blocked by the policy; after a 65 s pause (so the
+                       # rate limit allows more) it buys twice through escrow: good data is
+                       # accepted, stale data is disputed and waits for the judge.
+                       # Then open http://localhost:4000 (the console is at /console/)
+```
+
+The same pieces can run separately: `npm run merchants` (three paid x402
+APIs on :4021 :4022 :4023), `npm run explorer` (explorer and anomaly watcher
+on :4000) and `npm run agent`.
+
+To settle the disputed deal as the judge: `stellar revoke deals` lists the
+deals, then `stellar revoke judge <id> refund` (money back to the account) or
+`stellar revoke judge <id> pay` (to the merchant). The owner can also accept
+or dispute open deals on the console's Activity page.
+
+To see the automatic freeze, run `npm run burst`. It makes several quick
+payments. Each one is within policy, but the watcher sees the burst and freezes
+the account. Payments after that are refused until the owner unfreezes.
+
+### MCP server
+
+```bash
+cd app && npm run mcp   # speaks MCP over stdio; normally your MCP app starts it
+```
+
+Add it to Claude Desktop, Cursor or Claude Code as
+`node /path/to/revoke/app/src/mcp.mjs`, with `REVOKE_CONTRACT` and
+`AGENT_SECRET` in its environment (the console's *How to use it* page has the
+JSON). If neither is set, it uses the demo agent and account from `app/.env`;
+if only one is set, it refuses to start rather than mix in the demo key.
+Tools: `revoke_status`, `revoke_pay`, `revoke_pay_escrow`, `revoke_deal`.
+`REVOKE_MAX_PAYMENT` (default 5) caps any single payment on the client side,
+on top of the account's own rules.
+
+### Standalone facilitator
+
+```bash
+npm run facilitator                                       # http://127.0.0.1:4020
+FACILITATOR_URL=http://127.0.0.1:4020 npm run merchants   # merchants settle through it over HTTP
+```
+
+It speaks the standard x402 facilitator API (`GET /supported`, `POST /verify`,
+`POST /settle`) and pays network fees from `FACILITATOR_SECRET`, so it listens
+on 127.0.0.1 unless `FACILITATOR_HOST` is set. Escrow routes still submit from
+the merchants' own process.
+
+### Stellar CLI plugin
+
+```bash
+cd app && npm link     # puts stellar-revoke on PATH; the Stellar CLI picks it up as `stellar revoke`
+stellar revoke status
+stellar revoke pay http://localhost:4021/weather
+stellar revoke pay --escrow http://localhost:4021/escrow/weather   # pay into escrow, check, accept or dispute
+stellar revoke deals | accept <id> | dispute <id>                  # owner
+stellar revoke claim <id>                                          # anyone, after the deadline
+stellar revoke judge <id> refund|pay                               # judge key (JUDGE_SECRET)
+stellar revoke freeze | unfreeze | revoke
+stellar revoke fund 10 | withdraw 5 [--to G…]
+stellar revoke guardian G…   # the key that may freeze but never spend
+stellar revoke grant --budget 10 --per-call 2 --merchant G…A:5 --merchant G…B:5 --days 30 \
+                     --max-calls 3 --window 60 [--agent G…]
+```
+
+Without `npm link`, use `npm run revoke -- <command>`.
+
+The agent's commands (`status`, `pay`, `pay --escrow`) need the same two
+settings as any agent, `REVOKE_CONTRACT` and `AGENT_SECRET`, from the
+environment or `app/.env`, and pay in the token the allowance names. The
+owner's commands sign with `OWNER_SECRET` from `app/.env`, so they work only
+for the account that `npm run setup` made; manage a wallet-created account
+from the console.
+
+### Choosing the token
+
+The account holds and pays in one token: native XLM or a classic Stellar asset,
+through its Stellar Asset Contract. It has been tested with XLM and with
+TESTDOLLAR, whose issuer sets no flags; an asset whose issuer must authorize
+each holder (`AUTH_REQUIRED`) has not been tested. `npm run setup` uses native
+XLM, so it runs on friendbot funds alone. Assets
+such as USDC need a trustline on every ordinary account that holds or receives
+them (the Revoke account is a contract and needs none):
+
+```bash
+npm run setup -- --force --asset testdollar  # TESTDOLLAR, a test asset that setup issues itself:
+                                             # adds trustlines for the owner and the merchants,
+                                             # mints 1,000 to the owner, funds the account with 100
+npm run setup -- --force --asset usdc        # Circle's testnet USDC: adds the trustlines, then
+                                             # stops and asks you to send USDC from
+                                             # https://faucet.circle.com to the owner; run it again
+```
+
+`--force` replaces the existing `app/.env` with a new deployment.
+`--escrow-window <secs>` sets how long the agent has to accept or dispute a
+deal (default 120, between 30 and 604800).
+
+### Environment
+
+`npm run setup` writes `app/.env`. `app/.env.example` lists the variables:
+secrets for the owner, agent, guardian, judge, facilitator and three merchant
+keys (testnet only), `REVOKE_CONTRACT`, `ESCROW_CONTRACT`, `TOKEN_CONTRACT`, `TOKEN_SYMBOL`
+(display only, default `XLM`), `RPC_URL`, and `START_LEDGER` (where the
+explorer starts indexing). Optional watcher settings:
+`BURST_COUNT` (default 3), `BURST_WINDOW_S` (60), `BUDGET_ALERT` (0.8),
+`FREEZE_MAX_AGE_S` (300: bursts older than this are logged but never
+trigger a freeze, so rebuilding the index from history is safe),
+`REPEAT_COUNT` (4) and `REPEAT_WINDOW_S` (1800) for the repeat alert.
+`ESCROW_JUDGES` (comma-separated G… keys) lists the judges a merchant
+accepts; by default, the judge key in `.env`. `AGENT_PAUSE_S` (65) is the
+demo agent's pause before its escrow purchases. `FACILITATOR_URL` makes the
+merchants use a standalone facilitator; `FACILITATOR_PORT` (4020) and
+`FACILITATOR_HOST` (127.0.0.1) configure it. For agents: `ESCROW_RELAY`
+(default `http://localhost:4000/api/escrow/settle`) and, for the MCP server,
+`REVOKE_MAX_PAYMENT` (5). `ACCOUNT_WASM_HASH` overrides the account code the
+Create page deploys and the console accepts. `EXPLORER_PORT` (4000) moves the
+console.
+
+## How it works
+
+```
+ owner (G…) ── grant / revoke / freeze / unfreeze ──┐
+ guardian (G…) ── freeze only ──────────────────────┤
+                                                    ▼
+ agent (G…) ── signs as Zipper delegate ──►  Revoke smart account (C…)  ──holds──► one token (XLM, TESTDOLLAR, USDC…)
+                                                    │ __check_auth
+                                                    ▼
+                                    token.transfer(from = account, to = merchant)
+```
+
+**Contract** ([contracts/revoke-account/src/lib.rs](contracts/revoke-account/src/lib.rs)).
+Every authorization for the account must carry exactly one delegated signer
+(`SOROBAN_CREDENTIALS_ADDRESS_WITH_DELEGATES`):
+
+- If the delegate is the **owner**, the call is forwarded to the owner's key
+  and anything is allowed.
+- If the delegate is an **agent with a grant**, every auth context must be a
+  `transfer(from = this account, to, amount)` on the granted token, to a listed
+  merchant, within the per-call cap, the merchant's daily cap, the daily
+  budget and the rate limit (at most `max_calls` payments in any
+  `window_secs`, a sliding window),
+  before expiry and while not frozen. Only then is the call forwarded
+  to the agent's key (`delegate_auth`), and the spend is recorded and emitted
+  as a `spend` event.
+- Anything else is rejected.
+
+Daily totals are kept per agent and per UTC day, so revoking and granting
+again does not reset what the agent has already spent today. Counters are
+stored under keys that never change with time (the value records its day or
+window). A transaction prepared just before midnight or a minute boundary and
+executed just after therefore still matches the storage it declared.
+
+The rate limit means a runaway agent is stopped by the contract itself, even
+when the off-chain watcher is not running.
+
+The owner can hand the account to a new key with `set_owner` (for example
+after a key leak). Both the old and the new key must sign, so a typo cannot
+lock the account. The contract extends its own storage lifetime on every
+payment and owner action, so an account in use is never archived. The guardian can
+freeze but cannot unfreeze, so a watcher key can stop the agent but cannot
+spend.
+
+**How x402 works here.** The merchants use the official `@x402/express`
+middleware and the `@x402/stellar` server scheme unchanged. Two pieces had to
+be extended, because `@x402/stellar` 2.34 assumes the payer is a plain account:
+
+- [app/src/facilitator.mjs](app/src/facilitator.mjs) subclasses the official
+  facilitator scheme. It accepts delegated credentials (the official one
+  rejects them as `unsupported_credential_type`). It also sets aside events
+  emitted by the payer's own account contract (Revoke's `spend` record), which
+  the official check would treat as an unexpected extra event. Every other
+  check is the original: asset, recipient, exact amount, a single matching
+  transfer event, fee ceiling and simulation. The fee ceiling is raised from
+  50,000 to 1,000,000 stroops, because a smart account's `__check_auth` costs
+  more than a plain transfer. The facilitator pays that fee, not the agent.
+- [app/src/clientScheme.mjs](app/src/clientScheme.mjs) builds the payment the
+  same way as the official client. The difference is the final signature
+  check: the payer's signature is expected in a signed delegate, not in the
+  account's own empty slot. [app/src/revokeSigner.mjs](app/src/revokeSigner.mjs)
+  signs with the SDK's `buildWithDelegatesEntry` and `authorizeEntry`.
+
+The facilitator runs inside the merchant process. The hosted OpenZeppelin
+facilitator was not tested with delegated credentials.
+
+**Owner console.** The console pages at `http://localhost:4000/console/`
+(Overview, Agents, Activity, How to use it) have buttons to freeze, unfreeze and
+revoke, to accept or dispute escrow deals, and a form to grant or update any agent's allowance, checked against the
+contract's policy rules before anything is sent.
+
+- **With a wallet:** press **Connect wallet** and the owner signs in
+  [Varial](https://varialwallet.com/) (formerly Freighter), the Stellar
+  Development Foundation's browser wallet. The explorer builds and simulates the
+  transaction for the connected address (`POST /api/wallet/prepare`, refused
+  unless that address is the account's owner, or its guardian for a freeze).
+  The wallet shows it and the owner signs it. The explorer then relays it
+  (`POST /api/wallet/submit`) only if it is a single call to `grant`,
+  `revoke`, `freeze`, `unfreeze`, `escrow_accept` or `escrow_dispute` on this
+  account. No key on the server is
+  involved. The wallet's browser library, `@stellar/varial-sdk` (previously
+  `@stellar/freighter-api`), is served from `node_modules` at
+  `/vendor/varial-sdk.js`, not from a CDN.
+- **Without a wallet** (local demo only): the explorer signs with the owner
+  key from `app/.env`.
+
+The explorer listens only on 127.0.0.1 and accepts these requests only with a
+custom header from its own origin, so another website open in the same browser
+cannot trigger them.
+
+**Escrow with a judge** ([contracts/revoke-escrow/src/lib.rs](contracts/revoke-escrow/src/lib.rs),
+[app/src/escrow.mjs](app/src/escrow.mjs)). The x402 flow pays the merchant
+before the agent sees the data. For data whose quality matters, a merchant
+can sell through escrow instead:
+
+```
+ agent  GET /escrow/weather ─────────────► merchant: 402 + terms (price, escrow contract, judges, one-time memo)
+ agent  signs pay_escrow(merchant, price, memo) as a Zipper delegate
+        ─────────────────────────────────► merchant's facilitator submits it:
+        Revoke account checks the grant (same caps, budget, rate limit),
+        moves the money into the escrow contract, which opens a deal
+        ◄───────────────────────────────── merchant returns the data
+ agent  checks it (status, JSON, required fields, servedAt at most 5 min old if present)
+        good ─► accept   ─► escrow pays the merchant
+        bad  ─► dispute  ─► the judge named in the deal: refund (to the account) or pay (to the merchant)
+        silent ─► after the window (120 s here) anyone can claim it for the merchant
+```
+
+- `pay_escrow` is an ordinary account function that the agent may call
+  under its grant. The account charges the grant exactly as for a direct
+  payment, then authorizes the escrow contract to pull the amount
+  (`authorize_as_current_contract`). The agent cannot choose the escrow
+  contract, the judge or the window: the owner fixes them with `set_escrow`,
+  and the judge may not be the owner or the account.
+- The escrow contract checks that the judge is not the payer, merchant or
+  agent, that the window is between 30 s and 7 days, and that a memo is used
+  only once per merchant. Each deal stores its judge and deadline when it is
+  opened, so changing `set_escrow` later does not affect open deals. State is
+  stored before tokens move.
+- The agent signs its accept or dispute; the explorer's guardian key submits
+  it and pays the fee (`POST /api/escrow/settle`), but only for an `accept`
+  or `dispute` on the escrow contract, for a deal this account paid. The owner
+  can accept or dispute from the console or the CLI. A disputed deal can still
+  be accepted ("accept anyway").
+- The merchant's facilitator submits only a `pay_escrow` naming its own
+  merchant, and before paying the fee it simulates the transaction and
+  requires an "opened" event from the escrow contract it trusts, at its price.
+  It then reads the deal back from the escrow contract and checks the token,
+  amount, judge, window and memo. If anything is wrong it refunds the deal at
+  once. It claims each held deal when its window ends, including deals found
+  again after a restart.
+
+**Duplicate guard and repeat alert.** The x402 client answers the same paid
+GET from memory for 10 minutes (marked with an `x-revoke-cached` header),
+so an agent in a loop does not pay twice for the same answer. The watcher
+also alerts, without freezing, when an agent pays one merchant the same
+amount 4 times in 30 minutes.
+
+**Explorer and watcher** ([app/src/explorer.mjs](app/src/explorer.mjs)).
+Polls Stellar RPC for the contract's events and stores them in `app/data/`. A
+payment is labelled `x402` when the facilitator is the transaction's source,
+and `escrow` when the same transaction opened a deal. Deals this account paid
+are listed on the Activity page with their state and deadline.
+A burst of payments (default: 3 within 60 s) triggers a `freeze` signed by the
+guardian key. Using 80% of the daily budget raises an alert only.
+
+**Readable refusals** ([app/src/explain.mjs](app/src/explain.mjs)). The
+network reports only a generic auth failure when `__check_auth` says no. The
+client then reads the same on-chain state the contract checks and names the
+rule, for example "this merchant is not on the agent's allowed list".
+
+## Security model
+
+| Who | Can | Cannot |
+|---|---|---|
+| Owner key | Grant, revoke, freeze, unfreeze, change guardian, set the escrow contract, judge and window, accept or dispute deals, hand over ownership (with the new key), move any funds | Refund a disputed deal (only its judge can) |
+| Agent key | Sign transfers of the granted token to listed merchants, and pay into escrow for them, within every limit; accept or dispute its deals | Move other tokens, pay other addresses, raise its limits, unfreeze, call any other contract function with the account's authority |
+| Guardian key (watcher) | Freeze | Unfreeze, spend, change anything else |
+| Facilitator | Submit a payment the agent already signed, and pay its fee | Change the amount, the recipient or the token (the signature covers them) |
+| Judge key | Refund or pay a **disputed** deal | Touch a deal that is held, accepted or claimed, or any funds in the account |
+| Merchant | Refund its own deal; claim an undisputed deal after its window | Claim before the window ends or while disputed |
+| Console (explorer) | Build transactions for the owner's wallet, relay signed ones, freeze an account whose guardian is its watcher | Sign for the owner, change what the wallet signed, relay anything but console actions (one operation; create only with the Revoke account code and the signer as owner; money only into a Revoke account, or out of one by its owner) |
+| MCP server | Sign payments as the agent | Pay past the account's rules (the account checks every payment), hold funds |
+
+Escrow payments count against the same daily budget, caps and rate limit as
+direct ones. A stolen agent key can also accept deals early, which costs no
+more than paying directly.
+
+What a stolen agent key costs at most: one day's budget, at the rate limit,
+to merchants on the list, until the owner revokes it. The checks run in the
+contract's `__check_auth`, so they hold for every client, not just this one.
+
+Not audited. Testnet only.
+
+Dependencies: `npm audit` reports no known vulnerabilities. `@stellar/stellar-sdk`
+17.4.0 pins `axios` 1.20.0, which has two published advisories
+(GHSA-6746-99mh-37fc, GHSA-26pv-57r2-4g6r), so `app/package.json` overrides it
+to `^1.23.0` (and `semver`, through the wallet SDK). npm applies overrides only
+in the root project, so a project that installs the packed `app/` needs the
+same two overrides.
+
+## Changes during the hackathon
+
+Testing on testnet found two contract bugs and one weakness, all fixed and redeployed:
+
+- Counters were keyed by the current minute or day. A payment prepared just
+  before a boundary and executed just after touched undeclared storage and
+  failed. Counters now use fixed keys, with the period stored in the value.
+- `freeze` by a stranger panicked instead of returning an error. It now
+  returns `NotAuthorized` (17).
+- The first rate limit used fixed windows, so up to twice the limit could
+  pass across a window boundary. It is now a sliding window (the contract
+  keeps the timestamps of recent payments, at most 50).
+
+Adding escrow found these, also fixed:
+
+- The first escrow contract kept deals for 60 days. Simulating its first
+  deal (never sent) showed a 6.4 XLM fee, mostly rent, about 2.8 XLM of it a
+  one-time extension of the contract's code. Lifetimes are now 14 days (30 for disputed deals), memos are
+  kept in temporary storage, and setup extends the escrow code once at
+  deploy time. Opening a deal now costs 0.014 to 0.025 XLM.
+- The escrow relay and the auto-freeze both signed with the guardian key, so
+  one could take the other's sequence number and the freeze never went out.
+  Both now go through one queue, with a timeout and a retry.
+- An accept or dispute that fails is retried, and the error tells the agent
+  how long the owner has to act. Merchants look for held deals again on
+  start, so a restart does not lose a claim.
+- A merchant's facilitator could have paid fees for transactions that never
+  opened a deal. It now simulates first and requires the escrow's "opened"
+  event.
+
+Opening it to new users added the Create page, one console for many
+accounts, money in and out from the wallet, the MCP server, the standalone
+facilitator and packaging. Testing those found:
+
+- The agent's refusal reasons and its escrow lookup read the demo account
+  from `app/.env` even when another account paid. They now read the paying
+  account.
+- The Create page's forms lost what was typed whenever a step redrew, and a
+  finished step could keep showing its form. Fields now keep their values and
+  each step redraws after its transaction.
+- `npm pack` would have included `app/.env` and the explorer's `data/`. The
+  package now lists the files it ships.
+- If the MCP client set only one of its two settings, the other would have
+  been filled from `app/.env`'s demo keys. The server now refuses to start.
+- `stellar revoke status` stopped without `TOKEN_CONTRACT`, and
+  `stellar revoke pay` paid in `TOKEN_CONTRACT` (XLM when unset), never in
+  the allowance's own token. Both now use the token the allowance names, as
+  the MCP server does, so the agent's commands need only the two settings.
+- Settings pasted into `app/.env` with their `# …` comments, as the Create
+  page shows them, kept the comment as part of the value. The loader now ends
+  a value at a space followed by `#`.
+
+## Limitations
+
+- **MPP is not supported.** `@stellar/mpp` 0.7.1 rejects contract-account
+  payers: its auth check says contract authorizers "cannot be verified
+  off-chain", and push mode needs a signature from an ordinary key that owns
+  the funds. It is also built for `@stellar/stellar-sdk` 15, which has no
+  Zipper support. Adding MPP would mean a new verifier, not a configuration
+  change.
+- **No Noir proof.** The optional proof that a payment followed the policy
+  was not built.
+- **`queryEvents` is not used.** The public testnet RPC answers
+  `queryEvents` with "method not found" (it is served only by archival nodes,
+  in beta), so the indexer uses `getEvents`. That covers RPC's retention
+  window, about 7 days.
+- **Testnet only, unaudited.** The demo uses native XLM by default so it
+  runs with friendbot funds alone. `--asset testdollar` runs the same flow with
+  a trustline asset. `--asset usdc` uses Circle's testnet USDC
+  (`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`) once the owner
+  holds some from the faucet; that run has not been done yet.
+- The scripted agent (`npm run agent`) pays with the agent key in
+  `app/.env`. The CLI's agent commands take `REVOKE_CONTRACT` and
+  `AGENT_SECRET` from the environment, so they work for any account; its owner
+  commands sign only with the demo owner key in `app/.env`. Inside the
+  repository, a setting you leave out is filled from `app/.env`, so give both
+  or neither. Other agents are granted, shown and revoked from the console, or
+  with `--agent` on the CLI.
+- **Wallet signing was tested with a stand-in wallet, not Varial.** Browser
+  tests replaced the wallet library with a script holding a throwaway key;
+  the Create page and the console's owner actions have not yet been clicked
+  through with the real extension. Without a wallet the console signs with
+  the owner key on the server (demo account only).
+- **Taking money out asks the wallet to sign a Protocol 27 authorization**
+  (`signAuthEntry` with the new address-bound preimage). The stand-in signed
+  it; a Varial version that cannot read that preimage would refuse. An
+  account made on the Create page has no command-line fallback, because the
+  CLI signs only with the demo owner key in `app/.env`.
+- **Only Varial.** xBull, LOBSTR, Rabet or a Ledger directly, through Stellar
+  Wallets Kit, were not added: none could be tested here with the real
+  extension, and a wallet button that was never tried could fail for users.
+  A Ledger may work through Varial; untested. **No passkeys**: signing in with
+  a passkey needs a new account contract that checks WebAuthn signatures.
+- **The console is local.** The Create page runs on `npm run explorer` on
+  your machine; nobody hosts it. The watcher guards only accounts whose
+  guardian is this console's watcher key.
+- **The MCP server was tested with the MCP SDK's stdio client**, the way MCP
+  apps start servers, not inside Claude Desktop or Cursor. Escrow purchases
+  through it need the console's relay (`npm run explorer` with `app/.env`).
+- **Not on npm.** `npm pack` builds the package; it is not published.
+- **Escrow is a Revoke protocol, not standard x402.** It uses its own
+  headers (`X-Revoke-Escrow`) and needs a merchant that runs `escrowSeller`.
+  Ordinary x402 merchants are paid directly as before.
+- **The judge decides off-chain.** The contract enforces who may decide and
+  when, not how. Nothing about the data is stored on-chain: the judge has to
+  get the request and the answer from the agent and the merchant. Whether a
+  judge is neutral is up to the merchant, who lists the judges it accepts.
+  The demo's judge key is held by the same person as the other keys.
+- **A dispute does not take back the data**: the merchant has already
+  answered. An agent that disputes everything loses only if the judge rules
+  against it, so merchants should pick judges they trust.
+- **A refund returns the money to the account but not the agent's daily
+  budget**: the spend stays counted for that day.
+- The agent's check is generic (status, JSON, required fields, freshness).
+  It cannot tell whether correct-looking data is true.
+- The duplicate guard is kept in memory, per process, and only for GET
+  requests that were paid.
+- The escrow relay and the auto-freeze share the guardian key. They are
+  queued one after the other so their sequence numbers never collide.
+- The current agent key was funded by friendbot. `npm run setup` now opens
+  new agent keys with 2 XLM from the owner instead, because the agent needs
+  no funds of its own.
+- The watcher runs as a process. If it is down, the on-chain limits still
+  apply, but nothing freezes the account automatically.
+
+## Layout
+
+```
+contracts/revoke-account/   Soroban smart account + tests
+contracts/revoke-escrow/    Soroban escrow contract with a judge + tests
+app/src/                    agent signer, x402 client + facilitator, merchants, explorer, setup
+app/src/accounts.mjs        any Revoke account: reads, wallet transactions (create, fund, withdraw), the relay's checks
+app/src/mcp.mjs             MCP server: Revoke tools for Claude, Cursor and other MCP clients
+app/src/facilitator-server.mjs  the facilitator as a standalone HTTP service
+app/src/escrow.mjs          escrow buying (agent), selling (merchant) and the relay checks
+app/src/checks.mjs          the agent's checks on what it bought, and on a deal
+app/bin/stellar-revoke.mjs  Stellar CLI plugin
+app/public/index.html       landing page (live status line, links to the console)
+app/public/landing.js       landing page script
+app/public/console/         owner console pages: Overview, Agents, Activity, How to use it, Create account
+app/public/console.js       console script shared by those pages
+app/public/create.js        the Create account page (wizard)
+app/public/wallet.js        wallet adapter (Varial), the one place wallet APIs are called
+app/public/console-lib.js   console helpers (form checks, status), unit-tested
+app/public/style.css        styles for both (Lexend from Google Fonts, system fonts when offline)
+app/test/                   JavaScript unit tests
+app/README.md               the package's own README (library, MCP server, facilitator)
+.github/workflows/ci.yml    runs both test suites and builds the contracts
+docs/                       drafts: a launch post and go-to-market notes (not posted)
+```
+
+## License
+
+MIT
