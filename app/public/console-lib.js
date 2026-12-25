@@ -16,6 +16,18 @@ export const short = (addr) => (addr ? `${addr.slice(0, 6)}…${addr.slice(-4)}`
 export const esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
+/**
+ * A merchant for display, as HTML: the name this console gives it (its own
+ * test merchants, from /api/config), else its short address. The full address
+ * stays in the tooltip.
+ */
+export const merchantLabel = (address, names = {}) => {
+  const name = Object.hasOwn(names, address) ? names[address] : null;
+  return name
+    ? `<span title="${esc(address)}">${esc(name)}</span>`
+    : `<span class="mono" title="${esc(address)}">${esc(short(address))}</span>`;
+};
+
 /** A contract address (C…), the form of a Revoke account's address. */
 export const isAccountId = (s) => /^C[A-Z2-7]{55}$/.test(String(s || ""));
 

@@ -1,6 +1,6 @@
 // Shared script for the owner console pages in /console/. A page holds only some
 // of the containers below; every renderer skips the ones that are missing.
-import { DEAL_OUTCOME, adminDetail, agentStatus, allowanceSummary, checkAllowance, dealsFrom, esc, isAccountId, short, spentTodayAt, tok, units, untilDeadline, withAccount } from "/console-lib.js";
+import { DEAL_OUTCOME, adminDetail, agentStatus, allowanceSummary, checkAllowance, dealsFrom, esc, isAccountId, merchantLabel, short, spentTodayAt, tok, units, untilDeadline, withAccount } from "/console-lib.js";
 import { TESTNET, walletById } from "/wallet.js";
 
 const $ = (id) => document.getElementById(id);
@@ -45,6 +45,7 @@ const params = new URLSearchParams(location.search);
 const config = fetch("/api/config").then((r) => r.json()).catch(() => ({ tokens: [], merchants: [] }));
 let tryId = null; // the shared test account that "Try as demo" opens
 config.then((c) => (tryId = c.tryAccount || null));
+let merchantNames = {}; // names for this console's own test merchants (from /api/config)
 const asked = params.get("account");
 if (isAccountId(asked)) localStorage.setItem(ACCOUNT_KEY, asked);
 let account = isAccountId(asked) ? asked : (isAccountId(localStorage.getItem(ACCOUNT_KEY)) ? localStorage.getItem(ACCOUNT_KEY) : "");
@@ -411,7 +412,7 @@ function renderDeals(deals, now, cfg) {
         const acts = d.status === "Held"
           ? `<button type="button" data-deal-accept="${esc(d.id)}">Accept</button>${d.releaseAt > now / 1000 ? `<button type="button" class="danger" data-deal-dispute="${esc(d.id)}">Dispute</button>` : ""}`
           : d.status === "Disputed" ? `<button type="button" data-deal-accept="${esc(d.id)}" title="Withdraw the complaint and pay the merchant">Accept anyway</button>` : "";
-        return `<tr><td>#${esc(d.id)}</td><td class="mono">${short(d.agent)}</td><td class="mono">${short(d.merchant)}</td><td class="num">${tok(d.amount)}</td>
+        return `<tr><td>#${esc(d.id)}</td><td class="mono">${short(d.agent)}</td><td>${merchantLabel(d.merchant, merchantNames)}</td><td class="num">${tok(d.amount)}</td>
           <td><span class="pill ${DEAL_PILL[d.status]}">${esc(d.status)}</span></td><td>${outcome}</td><td class="mono">${txs}</td><td class="acts">${acts}</td></tr>`;
       }).join(""))
     : `<div class="empty">No escrow deals yet. ${howToPay("<span class=\"mono\">stellar revoke pay --escrow &lt;url&gt;</span>")}</div>`;
@@ -442,11 +443,11 @@ function renderAgents(agents, status, events, now, deals = []) {
     const expires = new Date(Number(g.expires_at) * 1000).toLocaleDateString();
     if (compact) return `<tr><td>${who}</td><td>${pill}</td><td>${spent}</td><td>${expires}</td></tr>`;
     const merchants = g.merchants
-      .map(([m, cap]) => `<span title="${esc(m)}">${short(m)}</span> · ${tok(spentTodayAt(events, a.agent, m, now))} / ${tok(cap)}`)
+      .map(([m, cap]) => `${merchantLabel(m, merchantNames)} · ${tok(spentTodayAt(events, a.agent, m, now))} / ${tok(cap)}`)
       .join("<br>");
     return `<tr><td>${who}</td><td>${pill}</td><td>${spent}</td><td class="num">${tok(g.per_call_cap)}</td>
       <td>${Number(g.max_calls) ? `${g.max_calls} per ${esc(g.window_secs)}s` : `<span class="muted">none</span>`}</td>
-      <td class="mono">${merchants}</td><td>${expires}</td>
+      <td>${merchants}</td><td>${expires}</td>
       <td class="acts"><button type="button" data-edit="${esc(a.agent)}">Edit</button><button type="button" class="danger" data-revoke="${esc(a.agent)}">Revoke</button></td></tr>`;
   }).join("");
   el.innerHTML = compact
@@ -471,7 +472,7 @@ function renderSpends(spends, symbol) {
   if (!el) return;
   el.innerHTML = spends.length
     ? table("<th>When</th><th>Rail</th><th>Agent</th><th>Merchant</th><th class=\"num\">Amount</th><th class=\"num\">Agent's day total</th><th>Tx</th>", newest(spends, el).map((x) =>
-      `<tr><td>${when(x.at)}</td><td><span class="pill ${x.rail === "x402" ? "ok" : x.rail === "escrow" ? "info" : "muted"}">${esc(x.rail || "…")}</span></td><td class="mono">${short(x.topics[0])}</td><td class="mono">${short(x.topics[1])}</td><td class="num">${tok(x.data.amount)}</td><td class="num">${tok(x.data.day_total)}</td><td>${txLink(x.tx)}</td></tr>`).join(""))
+      `<tr><td>${when(x.at)}</td><td><span class="pill ${x.rail === "x402" ? "ok" : x.rail === "escrow" ? "info" : "muted"}">${esc(x.rail || "…")}</span></td><td class="mono">${short(x.topics[0])}</td><td>${merchantLabel(x.topics[1], merchantNames)}</td><td class="num">${tok(x.data.amount)}</td><td class="num">${tok(x.data.day_total)}</td><td>${txLink(x.tx)}</td></tr>`).join(""))
     : `<div class="empty">No payments yet. ${howToPay("<span class=\"mono\">stellar revoke pay &lt;url&gt;</span>")}</div>`;
 }
 
@@ -542,6 +543,7 @@ async function refresh() {
     unreadable = false;
   }
   last = { s, e };
+  merchantNames = (await config).merchantNames || {};
   renderWallet();
   renderAccountPick();
   try {

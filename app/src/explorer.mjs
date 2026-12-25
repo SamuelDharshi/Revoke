@@ -21,7 +21,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { StrKey, scValToNative, TransactionBuilder } from "@stellar/stellar-sdk";
 import {
-  ACCOUNT_WASM_HASH, DEFAULT_JUDGE, ESCROW_CONTRACT, PASSPHRASE, ROOT, TOKEN_SYMBOL, TRY_ACCOUNT, TRY_AGENT, TRY_FACILITATOR, TRY_START_LEDGER, fromUnits, key, knownTokens,
+  ACCOUNT_WASM_HASH, DEFAULT_JUDGE, ESCROW_CONTRACT, PASSPHRASE, ROOT, TOKEN_SYMBOL, TRY_ACCOUNT, TRY_AGENT, TRY_FACILITATOR, TRY_MERCHANTS, TRY_START_LEDGER, fromUnits, key, knownTokens,
   optional, publicKeyOf, server, symbolOf,
 } from "./config.mjs";
 import { buildGrant, fund as fundAsOwner, send, withdraw as withdrawAsOwner } from "./revokeClient.mjs";
@@ -408,6 +408,13 @@ app.get("/api/config", (_req, res) => json(res, {
   // The local merchants from app/.env, to fill in a new allowance.
   merchants: [["Merchant A", "merchant_a"], ["Merchant B", "merchant_b"]]
     .map(([name, role]) => ({ name, address: publicKeyOf(role) })).filter((m) => m.address),
+  // Names for the test merchants this console knows (app/.env's, and the
+  // shared test account's), shown in place of bare addresses.
+  merchantNames: {
+    ...TRY_MERCHANTS,
+    ...Object.fromEntries([["merchant_a", "Merchant A"], ["merchant_b", "Merchant B"], ["merchant_c", "Merchant C"]]
+      .map(([role, name]) => [publicKeyOf(role), name]).filter(([address]) => address)),
+  },
 }));
 
 /** Hosted: no background loop, so catch up before answering, at most once per POLL_MS. */

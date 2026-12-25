@@ -187,6 +187,16 @@ test("console: the allowance summary reads like the policy", () => {
   assert.match(lib.allowanceSummary({ ...f, maxCalls: "0", days: "1" }), /with no rate limit, for 1 day\.$/);
 });
 
+test("console: a merchant shows the name this console gives it, with its address in the tooltip", () => {
+  const [a, b] = [1, 2].map(() => Keypair.random().publicKey());
+  const names = { [a]: "Merchant A" };
+  assert.equal(lib.merchantLabel(a, names), `<span title="${a}">Merchant A</span>`);
+  assert.equal(lib.merchantLabel(b, names), `<span class="mono" title="${b}">${lib.short(b)}</span>`);
+  assert.equal(lib.merchantLabel(b), `<span class="mono" title="${b}">${lib.short(b)}</span>`);
+  assert.equal(lib.merchantLabel(a, { [a]: "<b>x</b>" }), `<span title="${a}">&lt;b&gt;x&lt;/b&gt;</span>`);
+  assert.equal(lib.merchantLabel("constructor", {}), `<span class="mono" title="constructor">${lib.short("constructor")}</span>`);
+});
+
 test("console: per-merchant spend counts only today's UTC payments to that merchant", () => {
   const [who, m1, m2] = [1, 2, 3].map(() => Keypair.random().publicKey());
   const spend = (at, to, amount) => ({ kind: "spend", at, topics: [who, to], data: { amount: String(amount) } });

@@ -64,6 +64,12 @@ export const TRY_START_LEDGER = 6424126;
 export const TRY_FACILITATOR = "GBYP6AAFZ2GC22PJ5EOVN27D5TUQHJGSUSSMO5A2M73ZYCLNQL3EEDJM";
 /** TRY_ACCOUNT's agent (public address). Its grant event leaves RPC's window after about 7 days, but the grant stays on-chain, so a fresh console still lists it. */
 export const TRY_AGENT = "GDYPOVVBPHVWKAW4PQ3GLA3DQCUZF5IZMMFFJQUCN7TZEFJKG3IKOMYL";
+/** TRY_ACCOUNT's three test merchants (public addresses), so a console without app/.env still shows their names. */
+export const TRY_MERCHANTS = {
+  GCKU6OPLDOZ4NIXYKSVDPXWPWML55A2P6OKU76SVAQXWCC5WWJCPQMYD: "Merchant A",
+  GBAC7QZSHF3TZTQLL5NOQXMKGIDZPV74E4VYTBLHIBHBOBIBOL2UN2MP: "Merchant B",
+  GAUDVEVYKED6K5JKOM6UNKPDAGPRB7SFTMA3ULS3NXYAZJNOBQO63HHV: "Merchant C",
+};
 /** Stellar Asset Contracts: native XLM, and Circle's testnet USDC. */
 export const XLM_SAC = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 export const USDC_SAC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
