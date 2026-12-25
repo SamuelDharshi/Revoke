@@ -1,0 +1,16 @@
+[package]
+name = "revoke-escrow"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+# rlib as well, so the Revoke account's tests can register this contract.
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
