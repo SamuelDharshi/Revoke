@@ -28,6 +28,12 @@ clients a pay tool. Merchants keep the official x402 middleware.
 
 **Who it's for:** anyone running an AI agent that pays for things.
 
+**Quick look:** `cd app && npm install && npm run explorer`, open
+<http://localhost:4000> and press **Try as demo**. On a fresh clone it opens
+this project's own account on testnet, view only. After `npm run setup` it
+opens your local test account, where every owner action works without a
+wallet.
+
 | User | Their problem | What Revoke gives them |
 |---|---|---|
 | Developer with an agent that buys API data over x402 | A bug or a bad prompt can drain a wallet the agent holds | A hard daily cap, a per-payment cap, a rate limit and an approved-merchant list the agent cannot get around |
@@ -55,9 +61,9 @@ agent's ordinary key without giving it the funds.
 | Agent pays x402 endpoints from the smart account | ✅ real testnet payments (hashes below) |
 | x402 facilitator that accepts Zipper delegated credentials | ✅ local, extends the official `@x402/stellar` one (see *How x402 works here*) |
 | Explorer: every agent, payment and policy change, labelled by rail, on a landing page plus owner console pages | ✅ `http://localhost:4000` (console at `/console/`) |
-| Owner console in the explorer: grant, revoke, freeze, unfreeze, accept or dispute escrow deals, add money and take it out | ✅ with the local demo key for the demo account, or signed in the owner's wallet (Varial, formerly Freighter), which browser tests have so far covered only with a stand-in wallet; taking money out through a wallet needs a Protocol 27 signature (see Limitations); refuses requests from other websites |
+| Owner console in the explorer: grant, revoke, freeze, unfreeze, accept or dispute escrow deals, add money and take it out | ✅ in **Try as demo**, with the owner key `npm run setup` wrote to `app/.env` (that account only), or signed in the owner's wallet (Varial, formerly Freighter), which browser tests have so far covered only with a stand-in wallet; taking money out through a wallet needs a Protocol 27 signature (see Limitations); refuses requests from other websites |
 | **Create an account with a wallet** (`/console/create.html`): test XLM from friendbot, then create the account from the code already on testnet, add money, turn on escrow and give an agent an allowance, each one transaction the wallet signs | ✅ run end to end on testnet by a browser test with a stand-in wallet holding a throwaway key (hashes below); not yet clicked through in Varial itself |
-| One console for many Revoke accounts: the demo account and accounts created on the Create page, each with its own events, watcher and alerts | ✅ up to 25; the console refuses contracts that do not run the Revoke account code |
+| One console for many Revoke accounts: the account `npm run setup` made (**Try as demo**) and accounts created on the Create page, each with its own events, watcher and alerts | ✅ up to 25; the console refuses contracts that do not run the Revoke account code |
 | **MCP server** (`npm run mcp`): `revoke_status`, `revoke_pay`, `revoke_pay_escrow`, `revoke_deal` for Claude, Cursor and other MCP clients | ✅ real testnet payments driven by the MCP SDK's own stdio client (hashes below); not yet tried inside Claude Desktop or Cursor |
 | **Standalone facilitator** (`npm run facilitator`): the standard x402 facilitator API for any merchant's `HTTPFacilitatorClient` | ✅ settled a real testnet payment over HTTP; runs on your machine, nobody hosts it |
 | npm package for agent developers: `revoke/pay`, `revoke/escrow`, `revoke/facilitator`, the `revoke-mcp` and `stellar-revoke` commands | ⚠️ `npm pack` builds it, and it installs and runs in a fresh project; not published |
@@ -260,11 +266,16 @@ changes the account is one transaction, approved in the wallet. The console
 builds each transaction and relays the signed one; it never sees a secret key. The account then shows up on the console's
 other pages.
 
-With no `app/.env` (a fresh clone), the console has no demo account and no
-watcher: you are your account's only guardian, and escrow accepts and disputes
-need a console with a relay key (the full demo's) or `ESCROW_RELAY` pointing
-at one. To pay, your agent needs merchants whose facilitator understands
-Revoke accounts, such as the demo's.
+With no `app/.env` (a fresh clone), **Try as demo** on the landing page opens
+this project's own account on testnet
+([`CBYYDA6O…`](https://stellar.expert/explorer/testnet/contract/CBYYDA6OGPFMGXFWYGTJ6PPUYARR47EYYFMCODACNPMUATZQUU65BQR7))
+view only: its agent, payments, escrow deals and alerts, while the owner
+buttons say why they refuse (this console holds no key for it). The console
+also has no watcher: you are your account's only guardian, and escrow accepts
+and disputes need a console with a relay key (the full local setup's) or
+`ESCROW_RELAY` pointing at one. To pay, your agent needs merchants whose
+facilitator understands Revoke accounts, such as the ones `npm run merchants`
+starts after `npm run setup`.
 
 ### The full local demo
 
@@ -290,7 +301,9 @@ npm run demo           # starts the merchants and the explorer, runs the agent:
                        # memory, 2 are blocked by the policy; after a 65 s pause (so the
                        # rate limit allows more) it buys twice through escrow: good data is
                        # accepted, stale data is disputed and waits for the judge.
-                       # Then open http://localhost:4000 (the console is at /console/)
+                       # Then open http://localhost:4000 and press Try as demo: the console
+                       # signs this account's owner actions with the owner key in app/.env.
+                       # (npm start does the same as npm run demo.)
 ```
 
 The same pieces can run separately: `npm run merchants` (three paid x402
@@ -486,8 +499,13 @@ contract's policy rules before anything is sent.
   involved. The wallet's browser library, `@stellar/varial-sdk` (previously
   `@stellar/freighter-api`), is served from `node_modules` at
   `/vendor/varial-sdk.js`, not from a CDN.
-- **Without a wallet** (local demo only): the explorer signs with the owner
-  key from `app/.env`.
+- **Without a wallet** (**Try as demo** on a console set up with
+  `npm run setup`): the explorer signs with the owner key from `app/.env`, for
+  that one account only. On a fresh clone, Try as demo opens this project's
+  account view only, and the owner buttons say why they refuse.
+- **No account open:** `/console/` offers three ways in: Connect wallet (which
+  opens the first account the wallet owns), Create your account, or Try as
+  demo. **Exit** on the Try as demo banner goes back to that choice.
 
 The explorer listens only on 127.0.0.1 and accepts these requests only with a
 custom header from its own origin, so another website open in the same browser
@@ -666,7 +684,7 @@ facilitator and packaging. Testing those found:
   tests replaced the wallet library with a script holding a throwaway key;
   the Create page and the console's owner actions have not yet been clicked
   through with the real extension. Without a wallet the console signs with
-  the owner key on the server (demo account only).
+  the owner key on the server (only for the shared test account in Try as demo).
 - **Taking money out asks the wallet to sign a Protocol 27 authorization**
   (`signAuthEntry` with the new address-bound preimage). The stand-in signed
   it; a Varial version that cannot read that preimage would refuse. An

@@ -18,8 +18,8 @@ AGENT_SECRET=S…      # the agent's own key: it signs, it never holds money
 
 The owner creates the account and gives the agent an allowance in the console
 (`npm run explorer`, then <http://localhost:4000/console/create.html>) with a
-Stellar wallet. In this repository, `npm run setup` makes a demo account and
-writes `app/.env` instead.
+Stellar wallet. In this repository, `npm run setup` makes a test account (the
+one **Try as demo** opens) and writes `app/.env` instead.
 
 ## Pay from code
 
