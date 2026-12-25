@@ -16,7 +16,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { StrKey, scValToNative, TransactionBuilder } from "@stellar/stellar-sdk";
 import {
-  ACCOUNT_WASM_HASH, DEFAULT_JUDGE, ESCROW_CONTRACT, PASSPHRASE, ROOT, TOKEN_SYMBOL, fromUnits, key, knownTokens,
+  ACCOUNT_WASM_HASH, DEFAULT_JUDGE, ESCROW_CONTRACT, PASSPHRASE, ROOT, TOKEN_SYMBOL, TRY_ACCOUNT, fromUnits, key, knownTokens,
   optional, publicKeyOf, server, symbolOf,
 } from "./config.mjs";
 import { buildGrant, fund as fundAsOwner, send, withdraw as withdrawAsOwner } from "./revokeClient.mjs";
@@ -302,7 +302,7 @@ class Tracker {
         spent: await view(this.id, "spent_today", { agent }),
       })),
     );
-    // serverSigning: whether this explorer holds a demo owner key for this account (local demo only).
+    // serverSigning: whether this console holds the owner key for this account (app/.env's account only).
     return {
       contractId: this.id, symbol, frozen, owner: roles.owner, guardian: roles.guardian, escrow: roles.escrow,
       serverSigning: this.isEnv && Boolean(process.env.OWNER_SECRET), demo: this.isEnv, watcher: watcherKey, balances, agents,
@@ -369,7 +369,11 @@ app.get("/api/config", (_req, res) => json(res, {
   watcher: watcherKey,
   wasmHash: ACCOUNT_WASM_HASH,
   tokens: knownTokens(),
-  // This demo's merchants, to fill in a new allowance (only when app/.env has them).
+  // "Try as demo" opens app/.env's account, whose owner key this console holds,
+  // or else this project's public account, view only.
+  tryAccount: envAccount || TRY_ACCOUNT,
+  trySigning: Boolean(envAccount && process.env.OWNER_SECRET),
+  // The local merchants from app/.env, to fill in a new allowance.
   merchants: [["Merchant A", "merchant_a"], ["Merchant B", "merchant_b"]]
     .map(([name, role]) => ({ name, address: publicKeyOf(role) })).filter((m) => m.address),
 }));
@@ -415,15 +419,15 @@ app.get("/api/address", async (req, res) => {
 
 // ---- owner console ----
 // Without a wallet connected, the console's buttons come here and the explorer
-// signs with the owner key from app/.env: local demo only, and only for
-// app/.env's account. With a wallet, they go through /api/wallet/* below and
+// signs with the owner key from app/.env, only for app/.env's account (the
+// shared account "Try as demo" opens). With a wallet, they go through /api/wallet/* below and
 // no server key is used.
 // Refuse owner actions that do not come from this page. A custom header
 // cannot be sent cross-site without a CORS preflight, which this server never
 // approves, so another website open in the same browser cannot trigger them.
 const consoleOnly = (req, res, next) => {
   const origin = req.get("origin");
-  const sameOrigin = !origin || /^http:\/\/(localhost|127\.0\.0\.1):4000$/.test(origin);
+  const sameOrigin = !origin || new RegExp(`^http://(localhost|127\\.0\\.0\\.1):${PORT}$`).test(origin);
   if (req.get("x-revoke-console") !== "1" || !sameOrigin || !req.is("application/json")) {
     return res.status(403).json({ error: "owner actions are only accepted from the Revoke console" });
   }
@@ -435,7 +439,7 @@ const demoAccountOnly = (req, res, next) => {
     return res.status(403).json({ error: "this console holds no owner key: connect the owner's wallet" });
   }
   if (a && a !== envAccount) {
-    return res.status(403).json({ error: "the demo owner key signs only for the demo account: connect the owner's wallet" });
+    return res.status(403).json({ error: "this console's own key signs only for its shared test account: connect the owner's wallet" });
   }
   next();
 };
@@ -456,7 +460,7 @@ const dealId = (b) => {
 };
 const envToken = () => process.env.TOKEN_CONTRACT;
 const demoToken = (b) => {
-  if (b.token && b.token !== envToken()) throw new Error("the demo owner key moves only the token in app/.env");
+  if (b.token && b.token !== envToken()) throw new Error("this console's own key moves only the shared account's token");
 };
 app.post("/api/owner/freeze", ownerAction(() => send("owner", "freeze", { by: key("owner").publicKey() })));
 app.post("/api/owner/unfreeze", ownerAction(() => send("owner", "unfreeze")));

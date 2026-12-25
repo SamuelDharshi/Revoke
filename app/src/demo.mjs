@@ -1,7 +1,7 @@
 // One command: start the merchants and the explorer, run the agent, then keep
 // the explorer up so you can look at http://localhost:4000. Ctrl+C stops all.
 //
-//   npm run demo
+//   npm start        (the same as npm run demo)
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -37,4 +37,4 @@ await Promise.all(["http://localhost:4021", "http://localhost:4022", "http://loc
 
 const agent = spawn(process.execPath, [join(ROOT, "src", "agent.mjs")], { cwd: ROOT, stdio: "inherit" });
 await new Promise((r) => agent.on("exit", r));
-console.log("\nExplorer: http://localhost:4000 (owner console at /console/; payments appear within a few seconds). Ctrl+C to stop.");
+console.log("\nOpen http://localhost:4000 and press Try as demo (or go straight to http://localhost:4000/console/?try=1). Payments appear within a few seconds. Ctrl+C to stop.");

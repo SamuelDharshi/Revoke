@@ -56,6 +56,8 @@ export const publicKeyOf = (role) => (process.env[`${role.toUpperCase()}_SECRET`
 export const ACCOUNT_WASM_HASH = process.env.ACCOUNT_WASM_HASH || "ba7162bd0bcde01cb4a66653eb50f0ecf0d0ae394c8a9e3ead09abc782ffbca5";
 export const DEFAULT_ESCROW = "CD2GB24KT7FBQUQ2VG4E6XGEVZBKDOGQBI2BS6GFQRW66JB3T7IROTCZ";
 export const DEFAULT_JUDGE = "GDKU2UBUDYIWS4OVQ42K5GLYNCJ7TOQWN5LUGLZWDYRCBZGFGK3FMXKK";
+/** This project's own Revoke account on testnet: "Try as demo" opens it, view only, on a console without app/.env. */
+export const TRY_ACCOUNT = "CBYYDA6OGPFMGXFWYGTJ6PPUYARR47EYYFMCODACNPMUATZQUU65BQR7";
 /** Stellar Asset Contracts: native XLM, and Circle's testnet USDC. */
 export const XLM_SAC = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 export const USDC_SAC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";

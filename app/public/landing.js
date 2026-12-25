@@ -4,12 +4,16 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const short = (a) => (a ? `${a.slice(0, 6)}…${a.slice(-4)}` : "");
 
+  // The live line follows the shared test account that "Try as demo" opens:
+  // app/.env's account, or on a fresh clone this project's own account.
   const live = document.getElementById("live");
+  let tryAccount = "";
   async function status() {
     try {
-      const [s, e] = await Promise.all(["/api/state", "/api/events"].map((u) => fetch(u).then((r) => r.json())));
+      if (!tryAccount) tryAccount = (await (await fetch("/api/config")).json()).tryAccount || "";
+      const q = tryAccount ? `?account=${encodeURIComponent(tryAccount)}` : "";
+      const [s, e] = await Promise.all(["/api/state", "/api/events"].map((u) => fetch(u + q).then((r) => r.json())));
       if (s.noAccount) {
-        // A fresh clone: no demo account in app/.env yet.
         live.innerHTML = `<span class="dot"></span><b>Testnet</b> · no account on this console yet · <a href="/console/create.html">create one with your wallet →</a>`;
         return;
       }
@@ -19,7 +23,7 @@
       }
       const active = (s.agents || []).filter((a) => a.grant).length;
       const payments = e.events.filter((x) => x.kind === "spend").length;
-      live.innerHTML = `<span class="dot ${s.frozen ? "bad" : "ok"}"></span><b>Live on testnet</b> · account <b class="${s.frozen ? "bad" : "ok"}">${s.frozen ? "frozen" : "active"}</b> · ${active} agent${active === 1 ? "" : "s"} with an allowance · ${payments} payments indexed · <a target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/contract/${esc(e.contractId)}">${short(e.contractId)} ↗</a>`;
+      live.innerHTML = `<span class="dot ${s.frozen ? "bad" : "ok"}"></span><b>Live on testnet</b> · shared test account <b class="${s.frozen ? "bad" : "ok"}">${s.frozen ? "frozen" : "active"}</b> · ${active} agent${active === 1 ? "" : "s"} with an allowance · ${payments} payments indexed · <a target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/contract/${esc(e.contractId)}">${short(e.contractId)} ↗</a>`;
     } catch {
       live.innerHTML = `<span class="dot bad"></span>Console offline. Start it with <span class="mono">npm run explorer</span>`;
     }

@@ -4,6 +4,7 @@
   "description": "Revoke: revocable, policy-bound agent spending on Stellar",
   "scripts": {
     "setup": "node src/setup.mjs",
+    "start": "node src/demo.mjs",
     "demo": "node src/demo.mjs",
     "merchants": "node src/merchants.mjs",
     "facilitator": "node src/facilitator-server.mjs",

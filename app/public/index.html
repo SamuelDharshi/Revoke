@@ -85,7 +85,7 @@
       <h1><span class="hl">AI agents can pay now.</span>You set the limits.<br>You take it back.</h1>
       <p class="sub">Spending control on Stellar for <b id="rotate">AI agents</b></p>
       <div class="btn-row">
-        <a class="btn btn-lime" href="/console/">Open the console</a>
+        <a class="btn btn-lime" href="/console/?try=1">Try as demo</a>
         <a class="btn btn-line" href="/console/create.html">Create your account</a>
       </div>
       <ul class="chips" aria-label="Built on">
@@ -298,7 +298,7 @@
       <div>
         <p class="lead">A bug or a bad prompt cannot drain a wallet the agent never holds.</p>
         <p>Your agent buys API data over x402. Revoke gives it a hard daily cap, a per-payment cap, a rate limit and an approved-merchant list that it cannot get around. Swap <code>fetch</code> for <code>payingFetch()</code>, or give Claude or Cursor a pay tool through the Revoke MCP server.</p>
-        <div class="btn-row"><a class="btn btn-white" href="#run">Try the demo</a><a class="btn btn-line-dark" href="/console/start.html#mcp">Connect an agent</a></div>
+        <div class="btn-row"><a class="btn btn-white" href="/console/?try=1">Try as demo</a><a class="btn btn-line-dark" href="/console/start.html#mcp">Connect an agent</a></div>
       </div>
     </div>
     <div class="panel" role="tabpanel" id="p-teams" aria-labelledby="t-teams" hidden>
@@ -397,13 +397,13 @@
 <section class="sec sec-lime run" id="run">
   <div class="wrap">
     <h2>Run it yourself</h2>
-    <p class="sub">Testnet only, no real money. <b>Your own account:</b> with Node 22 and the Varial wallet, run <code>npm run explorer</code> in <span class="mono">app/</span> and open the Create account page on that local console. <b>The full demo</b> below also needs Rust and the Stellar CLI.</p>
+    <p class="sub">Testnet only, no real money. <b>Just looking:</b> press <b>Try as demo</b> to open a shared test account. <b>Your own account:</b> with Node 22 and the Varial wallet, run <code>npm run explorer</code> in <span class="mono">app/</span> and open the Create account page on that local console. <b>The full local setup</b> below (your own keys, contracts, merchants and an agent that pays) also needs Rust and the Stellar CLI.</p>
     <div class="cmds">
       <div class="cmd"><span class="n">1</span><code>cd app &amp;&amp; npm install</code><button class="copy" data-copy="cd app &amp;&amp; npm install">Copy</button></div>
       <div class="cmd"><span class="n">2</span><code>npm run setup</code><button class="copy" data-copy="npm run setup">Copy</button></div>
-      <div class="cmd"><span class="n">3</span><code>npm run demo</code><button class="copy" data-copy="npm run demo">Copy</button></div>
+      <div class="cmd"><span class="n">3</span><code>npm start</code><button class="copy" data-copy="npm start">Copy</button></div>
     </div>
-    <div class="btn-row"><a class="btn btn-white" href="/console/">Open the console</a><a class="btn btn-line-dark" href="/console/create.html">Create your account</a></div>
+    <div class="btn-row"><a class="btn btn-white" href="/console/?try=1">Try as demo</a><a class="btn btn-line-dark" href="/console/create.html">Create your account</a></div>
     <div class="works">
       <h3>Works with</h3>
       <ul><li>XLM</li><li>Trustline assets</li><li>x402 merchants</li><li>Escrow with a judge</li><li>Stellar CLI</li><li>Varial wallet</li><li>MCP server</li></ul>

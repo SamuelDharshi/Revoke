@@ -36,15 +36,29 @@ function toast(html, keep = false) {
 }
 
 // ---------- which account ----------
-// ?account=C… opens any Revoke account; the console remembers the last one,
-// so after creating an account the pages show it. Without one, the explorer
-// shows the account in app/.env (the demo account).
+// ?account=C… opens any Revoke account, and the console remembers the last
+// one, so after creating an account the pages show it. ?try=1 opens the
+// shared test account ("Try as demo"). With neither, the console offers the
+// three ways in: connect a wallet, create an account, or try it.
 const ACCOUNT_KEY = "revoke-account";
-const asked = new URLSearchParams(location.search).get("account");
+const params = new URLSearchParams(location.search);
+const config = fetch("/api/config").then((r) => r.json()).catch(() => ({ tokens: [], merchants: [] }));
+let tryId = null; // the shared test account that "Try as demo" opens
+config.then((c) => (tryId = c.tryAccount || null));
+const asked = params.get("account");
 if (isAccountId(asked)) localStorage.setItem(ACCOUNT_KEY, asked);
 let account = isAccountId(asked) ? asked : (isAccountId(localStorage.getItem(ACCOUNT_KEY)) ? localStorage.getItem(ACCOUNT_KEY) : "");
+if (params.has("try")) {
+  const { tryAccount } = await config;
+  if (isAccountId(tryAccount)) {
+    account = tryAccount;
+    localStorage.setItem(ACCOUNT_KEY, account);
+    params.delete("try");
+    params.set("account", account);
+    history.replaceState(null, "", `${location.pathname}?${params}${location.hash}`);
+  }
+}
 const api = (path) => withAccount(path, account);
-const config = fetch("/api/config").then((r) => r.json()).catch(() => ({ tokens: [], merchants: [] }));
 
 /** Keep the chosen account when moving between console pages. */
 function carryAccount() {
@@ -56,7 +70,7 @@ function carryAccount() {
   });
 }
 
-/** Switch the console to another account (or back to the demo account with ""). */
+/** Switch the console to another account, or with "" back to the choice of account. */
 function openAccount(id) {
   if (id) localStorage.setItem(ACCOUNT_KEY, id);
   else localStorage.removeItem(ACCOUNT_KEY);
@@ -74,19 +88,27 @@ async function loadOwned() {
   renderAccountPick();
 }
 
+/** Try as demo: whose account this is and who signs, with a way out. */
+function tryNote(s) {
+  const exit = `<button type="button" class="link" data-exit-try>Exit</button>`;
+  return s.serverSigning
+    ? `<span class="try-note"><b>Try as demo</b> · a shared test account on Stellar testnet. Without its owner's wallet, this console signs owner actions with its own test key from <span class="mono">app/.env</span>, so you can try them all. ${exit}</span>`
+    : `<span class="try-note"><b>Try as demo</b> · a shared Revoke account on Stellar testnet, view only: this console holds no key for it. To act as an owner, <a href="/console/create.html">create your own account</a> with a wallet, or run <span class="mono">npm run setup</span> for a full local copy. ${exit}</span>`;
+}
+
 async function renderAccountPick() {
   const el = $("account-pick");
   if (!el || !last?.s) return;
   const cfg = await config;
   const current = last.s.contractId;
-  const options = new Map([[current, current === cfg.defaultAccount ? "demo account" : wallet && last.s.owner === wallet.address ? "your account" : "account"]]);
-  if (cfg.defaultAccount) options.set(cfg.defaultAccount, options.get(cfg.defaultAccount) || "demo account");
-  for (const a of owned.list) if (!options.has(a.id) || options.get(a.id) === "account") options.set(a.id, a.demo ? "demo account, yours" : "your account");
-  el.innerHTML = `<label class="pick">Account <select id="account-select">${[...options].map(([id, label]) =>
-    `<option value="${esc(id)}"${id === current ? " selected" : ""}>${esc(short(id))} · ${esc(label)}</option>`).join("")}</select></label>
+  const mine = (id) => owned.list.some((a) => a.id === id) || (id === current && wallet && last.s.owner === wallet.address);
+  const label = (id) => (id === cfg.tryAccount ? "Try as demo" : mine(id) ? "your account" : "account");
+  const ids = [...new Set([current, ...owned.list.map((a) => a.id), cfg.tryAccount].filter(isAccountId))];
+  el.innerHTML = `${current === cfg.tryAccount ? tryNote(last.s) : ""}<label class="pick">Account <select id="account-select">${ids.map((id) =>
+    `<option value="${esc(id)}"${id === current ? " selected" : ""}>${esc(short(id))} · ${esc(label(id))}</option>`).join("")}</select></label>
     <a class="mono" target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/contract/${esc(current)}">${esc(short(current))} ↗</a>
     · <a href="/console/create.html">Create a new account</a>`;
-  $("account-select").onchange = (ev) => openAccount(ev.target.value === cfg.defaultAccount ? "" : ev.target.value);
+  $("account-select").onchange = (ev) => openAccount(ev.target.value);
 }
 
 // ---------- wallet ----------
@@ -132,18 +154,30 @@ async function connectWallet(quiet = false, id = remembered() || "varial") {
       if (!quiet) toast(`<span class="bad">Your wallet is on ${esc(net.name || "another network")}. Switch it to Testnet and connect again.</span>`, true);
       return;
     }
-    if (!last) await refresh(); // the role needs the account's owner and guardian
+    if (account && !last) await refresh(); // the role needs the account's owner and guardian
     wallet = { address, w };
     localStorage.setItem(REMEMBER, w.id);
     renderWallet();
+    if (!account) {
+      // No account open: on a click, open the first account this wallet owns.
+      // A quiet reconnect on page load leaves the choice to the user, so Exit stays out.
+      if (quiet) return;
+      await loadOwned();
+      if (owned.list.length) return openAccount(owned.list[0].id);
+      if (!quiet) toast(`Wallet connected. This console knows no Revoke account owned by ${short(address)} yet: <a href="/console/create.html">create yours</a>, or <a href="${esc(location.pathname)}?try=1">try as demo</a>.`, true);
+      return;
+    }
     loadOwned();
     if (!quiet) {
       const role = walletRole(wallet.address);
+      const create = owned.list.length ? "" : ` <a href="/console/create.html">Create your own account</a>.`;
       toast(role === "owner"
         ? `<span class="ok">Wallet connected.</span> Owner actions on this page are now signed in your wallet.`
         : role === "guardian"
           ? `Wallet connected as the guardian. A guardian can freeze the account; everything else needs the owner.`
-          : `Wallet connected, but ${short(wallet.address)} is not the owner of this account, so owner actions will be refused.${owned.list.length ? "" : ` <a href="/console/create.html">Create your own account</a>.`}`, role !== "owner");
+          : last?.s?.serverSigning
+            ? `Wallet connected. ${short(wallet.address)} is not this shared test account's owner, so this console keeps signing its owner actions with its own test key.${create}`
+            : `Wallet connected, but ${short(wallet.address)} is not the owner of this account, so owner actions will be refused.${create}`, role !== "owner");
     }
   } catch (err) {
     if (!quiet) toast(`<span class="bad">${esc(err.message)}</span>`, true);
@@ -157,7 +191,7 @@ function disconnectWallet() {
   localStorage.removeItem(REMEMBER);
   renderWallet();
   renderAccountPick();
-  toast(last?.s?.serverSigning ? "Wallet disconnected. Owner actions fall back to the demo owner key in app/.env." : "Wallet disconnected.");
+  toast(last?.s?.serverSigning ? "Wallet disconnected. On this shared test account, this console signs owner actions with its own test key." : "Wallet disconnected.");
 }
 
 const postJSON = async (url, body) => {
@@ -191,20 +225,40 @@ async function signedByWallet(action, body) {
 }
 
 // ---------- owner actions ----------
-// With a wallet connected, the owner signs in it. Without one, the local
-// demo explorer signs with the owner key in app/.env (if it has one).
+// The owner's wallet signs when it is connected (the guardian's may freeze).
+// Otherwise, on the shared test account whose owner key this console holds
+// (app/.env), the console signs with that key. Any wallet may add money.
+function signer(action) {
+  const s = last?.s;
+  if (!s) return null;
+  if (wallet && (wallet.address === s.owner || (action === "freeze" && wallet.address === s.guardian))) return "wallet";
+  if (s.serverSigning) return "console";
+  if (wallet && action === "fund") return "wallet";
+  return null;
+}
+
+/** Say at once, before any confirm click, when nobody here can sign this action. */
+function canSign(action) {
+  if (!last || signer(action)) return true;
+  toast(wallet
+    ? `${short(wallet.address)} is not this account's owner${action === "freeze" ? " or guardian" : ""}, so it cannot sign this.`
+    : last.s.contractId === tryId
+      ? `Try as demo is view only on this console. <a href="/console/create.html">Create your own account</a> to try owner actions.`
+      : `Connect the owner's wallet first (<b>Connect wallet</b>, top right).`, true);
+  return false;
+}
+
 async function owner(action, body = {}) {
   if (!last) await refresh();
-  if (!wallet && !last?.s?.serverSigning) {
-    toast(`Connect the owner's wallet first (<b>Connect wallet</b>, top right).`, true);
-    return;
-  }
-  toast(`<span class="muted">${wallet ? "Preparing" : "Sending"} ${esc(action)}…</span>`, true);
+  if (!last) return toast(`Open an account first.`, true);
+  if (!canSign(action)) return;
+  const by = signer(action);
+  toast(`<span class="muted">${by === "wallet" ? "Preparing" : "Sending"} ${esc(action)}…</span>`, true);
   const buttons = [...document.querySelectorAll(".console button")];
   buttons.forEach((b) => (b.disabled = true));
   try {
-    const tx = wallet ? await signedByWallet(action, body) : (await postJSON(`/api/owner/${action}`, account ? { ...body, account } : body)).tx;
-    toast(`<span class="ok">${esc(action)} confirmed</span>${wallet ? " · signed in your wallet" : ""} ${txLink(tx)}`);
+    const tx = by === "wallet" ? await signedByWallet(action, body) : (await postJSON(`/api/owner/${action}`, account ? { ...body, account } : body)).tx;
+    toast(`<span class="ok">${esc(action)} confirmed</span> · ${by === "wallet" ? "signed in your wallet" : "signed by this console's test key"} ${txLink(tx)}`);
   } catch (err) {
     toast(`<span class="bad">${esc(err.message)}</span>`, true);
   }
@@ -212,7 +266,7 @@ async function owner(action, body = {}) {
   refresh();
 }
 
-/** Where payments come from: the demo agent for the demo account, the user's own agent otherwise. */
+/** Where payments come from: npm run agent for app/.env's account, the user's own agent otherwise. */
 function howToPay(cli) {
   return last?.s?.demo
     ? `Run <span class="mono">npm run agent</span>, or ${cli}.`
@@ -430,7 +484,31 @@ function renderPolicy(events) {
     : `<div class="empty">None yet.</div>`;
 }
 
+let choosing = false;
+/** No account open: offer the three ways in. */
+function showChooser() {
+  if (choosing) return;
+  choosing = true;
+  const tryHref = `${esc(location.pathname)}?try=1`;
+  put("status", `<span class="dot"></span><b>No account open</b>`);
+  // Every page: say so, and switch off the owner forms until an account is open.
+  put("account-pick", `<span>No account open. <button type="button" class="link" data-wallet="connect">Connect wallet</button>, <a href="/console/create.html">create your account</a> or <a href="${tryHref}">try as demo</a>.</span>`);
+  document.querySelectorAll("#grant button, #money button, #freeze, #unfreeze").forEach((b) => (b.disabled = true));
+  // Pages that show an account's data (not How to use it) show the choice in its place.
+  const host = document.querySelector(".console");
+  if (!host || !["tiles", "agents", "spends", "deals", "alerts"].some((id) => $(id))) return;
+  host.insertAdjacentHTML("afterbegin", `<section id="chooser">
+    <h3><svg aria-hidden="true"><use href="#spark"/></svg>Open an account</h3>
+    <div class="tiles">
+      <div class="tile"><div class="k">Have an account?</div><div class="v go"><button type="button" class="link" data-wallet="connect">Connect wallet →</button></div><div class="k">Opens the account your wallet owns</div></div>
+      <div class="tile"><div class="k">New here?</div><div class="v go"><a href="/console/create.html">Create your account →</a></div><div class="k">With your wallet, in a few steps</div></div>
+      <div class="tile"><div class="k">Just looking?</div><div class="v go"><a href="${tryHref}">Try as demo →</a></div><div class="k">A shared test account, no wallet needed</div></div>
+    </div></section>`);
+  document.body.classList.add("no-account");
+}
+
 async function refresh() {
+  if (!account) return showChooser();
   let s, e;
   try {
     [s, e] = await Promise.all(["/api/state", "/api/events"].map((u) => fetch(api(u)).then((r) => r.json())));
@@ -439,17 +517,12 @@ async function refresh() {
     put("tiles", `<div class="tile"><div class="k">Explorer API unreachable</div><div class="k">Start it with <span class="mono">npm run explorer</span></div></div>`);
     return;
   }
-  if (s.noAccount) {
-    put("status", `<span class="dot"></span><b>No account</b>`);
-    put("tiles", `<div class="tile"><div class="k">No Revoke account yet</div><div class="v"><a href="/console/create.html">Create one →</a></div><div class="k">With your wallet, in a few steps</div></div>`);
-    // Every page: say so, and switch off the owner forms until there is an account.
-    put("account-pick", `No Revoke account on this console yet. <a href="/console/create.html">Create one with your wallet →</a>`);
-    document.querySelectorAll("#grant button, #money button, #freeze, #unfreeze").forEach((b) => (b.disabled = true));
-    return;
-  }
+  if (s.noAccount) return showChooser();
   if (s.error) {
     put("status", `<span class="dot bad"></span><b class="bad">Error</b>`);
     put("tiles", `<div class="tile"><div class="k">The explorer could not read the account</div><div class="k">${esc(s.error)}</div></div>`);
+    // Every page: say so, with a way to open another account.
+    put("account-pick", `<span>Could not open ${esc(short(account))}: ${esc(s.error)} <button type="button" class="link" data-exit-try>Choose another account</button></span>`);
     return;
   }
   last = { s, e };
@@ -485,12 +558,12 @@ if (money) {
   };
   $("fund").onclick = () => moveMoney("fund");
   const out = $("withdraw");
-  out.onclick = () => confirmClick(out, () => moveMoney("withdraw"));
+  out.onclick = () => canSign("withdraw") && confirmClick(out, () => moveMoney("withdraw"));
 }
 fillTokens();
 
 const freezeBtn = $("freeze");
-if (freezeBtn) freezeBtn.onclick = () => confirmClick(freezeBtn, () => owner("freeze"));
+if (freezeBtn) freezeBtn.onclick = () => canSign("freeze") && confirmClick(freezeBtn, () => owner("freeze"));
 const unfreezeBtn = $("unfreeze");
 if (unfreezeBtn) unfreezeBtn.onclick = () => owner("unfreeze");
 const grantForm = form();
@@ -502,11 +575,12 @@ if (grantForm) {
 }
 document.addEventListener("click", (ev) => {
   const accept = ev.target.closest("[data-deal-accept]");
-  if (accept) return confirmClick(accept, () => owner("escrow_accept", { id: accept.dataset.dealAccept }));
+  if (accept) return canSign("escrow_accept") && confirmClick(accept, () => owner("escrow_accept", { id: accept.dataset.dealAccept }));
   const dispute = ev.target.closest("[data-deal-dispute]");
-  if (dispute) return confirmClick(dispute, () => owner("escrow_dispute", { id: dispute.dataset.dealDispute }));
+  if (dispute) return canSign("escrow_dispute") && confirmClick(dispute, () => owner("escrow_dispute", { id: dispute.dataset.dealDispute }));
   const revoke = ev.target.closest("[data-revoke]");
-  if (revoke) return confirmClick(revoke, () => owner("revoke", { agent: revoke.dataset.revoke }));
+  if (revoke) return canSign("revoke") && confirmClick(revoke, () => owner("revoke", { agent: revoke.dataset.revoke }));
+  if (ev.target.closest("[data-exit-try]")) return openAccount("");
   const edit = ev.target.closest("[data-edit]");
   if (edit) return fillForm(edit.dataset.edit, true);
   const c = ev.target.closest("[data-copy], [data-copy-from]");
