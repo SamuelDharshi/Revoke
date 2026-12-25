@@ -1,0 +1,9 @@
+# Never upload keys or local state to Vercel.
+.env
+.env.*
+data/
+test/
+*.tgz
+*.log
+node_modules/
+.vercel/

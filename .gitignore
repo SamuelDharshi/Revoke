@@ -4,3 +4,5 @@ node_modules/
 test_snapshots/
 app/data/
 *.log
+.vercel/
+.env*.local
