@@ -216,7 +216,7 @@ function render() {
 
   mark("agent", s.agent, !s.create, "Create the account first");
   const granted = (state?.agents || []).filter((a) => a.grant);
-  body("agent", `<p>${granted.length ? `Agents with an allowance: ${granted.map((a) => `<span class="mono">${esc(short(a.agent))}</span>`).join(", ")}. ` : ""}Your agent makes its own key and gives you only its address (G…), for example with <span class="mono">stellar keys generate my-agent</span> and <span class="mono">stellar keys address my-agent</span>. The agent never holds your money; it signs, and your account checks every payment.</p>
+  body("agent", `<p>${granted.length ? `Agents with an allowance: ${granted.map((a) => `<span class="mono">${esc(short(a.agent))}</span>`).join(", ")}. ` : ""}Your agent makes its own key and gives you only its address (G…). Any Stellar key works: for example, generate one with Stellar Laboratory (<a target="_blank" rel="noopener" href="https://lab.stellar.org/">lab.stellar.org</a>) and give its secret only to your agent, or run <span class="mono">stellar keys generate my-agent</span> if you use the Stellar CLI. The agent never holds your money; it signs, and your account checks every payment.</p>
     <form class="grid-form" data-form="agent" novalidate>
       <label class="wide">Agent address<input name="agent" class="mono" placeholder="G…" spellcheck="false" autocomplete="off"></label>
       <div class="wide" data-agent-open></div>

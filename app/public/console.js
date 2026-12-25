@@ -373,7 +373,7 @@ function render(s, e) {
     <div class="tile"><div class="k">Agents with an allowance</div><div class="v">${paying.length}</div><div class="k">${without || "none without one"}</div></div>
     <div class="tile"><div class="k">Spent today</div><div class="v">${tok(spentToday)}</div><div class="k">of ${tok(budgets)} ${symbol} in daily budgets</div></div>
     <div class="tile"><div class="k">Payments indexed</div><div class="v">${spends.length}</div><div class="k">${spends.filter((x) => x.rail === "x402").length} x402 · ${spends.filter((x) => x.rail === "escrow").length} escrow</div></div>
-    <div class="tile"><div class="k">Locked in escrow</div><div class="v">${tok(open.reduce((t, d) => t + Number(d.amount), 0))}</div><div class="k">${open.length} open · ${open.filter((d) => d.status === "Disputed").length} disputed</div></div>
+    <div class="tile"><div class="k">Locked in escrow</div><div class="v">${tok(open.reduce((t, d) => t + Number(d.amount), 0))}</div><div class="k">${open.filter((d) => d.status === "Held").length} held · ${open.filter((d) => d.status === "Disputed").length} disputed</div></div>
     <div class="tile"><div class="k">Alerts</div><div class="v ${e.alerts.length ? "warn" : ""}">${e.alerts.length}</div><div class="k">${e.alerts.filter((a) => a.freezeTx).length} auto-freezes</div></div>`);
 
   renderAgents(agents, status, e.events, now, deals);
@@ -471,7 +471,7 @@ function renderSpends(spends, symbol) {
   if (!el) return;
   el.innerHTML = spends.length
     ? table("<th>When</th><th>Rail</th><th>Agent</th><th>Merchant</th><th class=\"num\">Amount</th><th class=\"num\">Agent's day total</th><th>Tx</th>", newest(spends, el).map((x) =>
-      `<tr><td>${when(x.at)}</td><td><span class="pill ${x.rail === "x402" ? "ok" : x.rail === "escrow" ? "info" : "muted"}">${esc(x.rail)}</span></td><td class="mono">${short(x.topics[0])}</td><td class="mono">${short(x.topics[1])}</td><td class="num">${tok(x.data.amount)}</td><td class="num">${tok(x.data.day_total)}</td><td>${txLink(x.tx)}</td></tr>`).join(""))
+      `<tr><td>${when(x.at)}</td><td><span class="pill ${x.rail === "x402" ? "ok" : x.rail === "escrow" ? "info" : "muted"}">${esc(x.rail || "…")}</span></td><td class="mono">${short(x.topics[0])}</td><td class="mono">${short(x.topics[1])}</td><td class="num">${tok(x.data.amount)}</td><td class="num">${tok(x.data.day_total)}</td><td>${txLink(x.tx)}</td></tr>`).join(""))
     : `<div class="empty">No payments yet. ${howToPay("<span class=\"mono\">stellar revoke pay &lt;url&gt;</span>")}</div>`;
 }
 
@@ -493,7 +493,7 @@ function showChooser() {
   put("status", `<span class="dot"></span><b>No account open</b>`);
   // Every page: say so, and switch off the owner forms until an account is open.
   put("account-pick", `<span>No account open. <button type="button" class="link" data-wallet="connect">Connect wallet</button>, <a href="/console/create.html">create your account</a> or <a href="${tryHref}">try as demo</a>.</span>`);
-  document.querySelectorAll("#grant button, #money button, #freeze, #unfreeze").forEach((b) => (b.disabled = true));
+  ownerButtons().forEach((b) => (b.disabled = true));
   // Pages that show an account's data (not How to use it) show the choice in its place.
   const host = document.querySelector(".console");
   if (!host || !["tiles", "agents", "spends", "deals", "alerts"].some((id) => $(id))) return;
@@ -507,6 +507,9 @@ function showChooser() {
   document.body.classList.add("no-account");
 }
 
+const ownerButtons = () => document.querySelectorAll("#grant button, #money button, #freeze, #unfreeze");
+let unreadable = false; // owner buttons are off because the account could not be read
+
 async function refresh() {
   if (!account) return showChooser();
   let s, e;
@@ -518,12 +521,25 @@ async function refresh() {
     return;
   }
   if (s.noAccount) return showChooser();
-  if (s.error) {
+  const error = s.error || e.error;
+  if (error) {
+    // A passing RPC error (for example "preflight queue full") on an account
+    // already on screen: keep what it shows and try again on the next refresh.
+    if (last?.s?.contractId === account) {
+      put("status", `<span class="dot bad"></span><b>Retrying</b><span class="muted net">· testnet is busy</span>`);
+      return;
+    }
     put("status", `<span class="dot bad"></span><b class="bad">Error</b>`);
-    put("tiles", `<div class="tile"><div class="k">The explorer could not read the account</div><div class="k">${esc(s.error)}</div></div>`);
-    // Every page: say so, with a way to open another account.
-    put("account-pick", `<span>Could not open ${esc(short(account))}: ${esc(s.error)} <button type="button" class="link" data-exit-try>Choose another account</button></span>`);
+    put("tiles", `<div class="tile"><div class="k">The explorer could not read the account</div><div class="k">${esc(error)}</div></div>`);
+    // Every page: say so, with a way to open another account, and no owner buttons.
+    put("account-pick", `<span>Could not open ${esc(short(account))}: ${esc(error)} <button type="button" class="link" data-exit-try>Choose another account</button></span>`);
+    ownerButtons().forEach((b) => (b.disabled = true));
+    unreadable = true;
     return;
+  }
+  if (unreadable) {
+    ownerButtons().forEach((b) => (b.disabled = false));
+    unreadable = false;
   }
   last = { s, e };
   renderWallet();
