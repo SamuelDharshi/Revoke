@@ -26,7 +26,7 @@ if (existsSync(envFile)) {
 
 function need(name) {
   const v = process.env[name];
-  if (!v) throw new Error(`Missing ${name} in app/.env (see .env.example)`);
+  if (!v) throw new Error(`Missing ${name}: set it in the environment, or in app/.env inside this repository (see .env.example)`);
   return v;
 }
 
@@ -58,6 +58,12 @@ export const DEFAULT_ESCROW = "CD2GB24KT7FBQUQ2VG4E6XGEVZBKDOGQBI2BS6GFQRW66JB3T
 export const DEFAULT_JUDGE = "GDKU2UBUDYIWS4OVQ42K5GLYNCJ7TOQWN5LUGLZWDYRCBZGFGK3FMXKK";
 /** This project's own Revoke account on testnet: "Try as demo" opens it, view only, on a console without app/.env. */
 export const TRY_ACCOUNT = "CBYYDA6OGPFMGXFWYGTJ6PPUYARR47EYYFMCODACNPMUATZQUU65BQR7";
+/** The ledger TRY_ACCOUNT was deployed in: a fresh console indexes its history from here, as far back as RPC keeps. */
+export const TRY_START_LEDGER = 6424126;
+/** The x402 facilitator that settled TRY_ACCOUNT's payments (the source of those transactions), so a console without app/.env still labels them x402. */
+export const TRY_FACILITATOR = "GBYP6AAFZ2GC22PJ5EOVN27D5TUQHJGSUSSMO5A2M73ZYCLNQL3EEDJM";
+/** TRY_ACCOUNT's agent (public address). Its grant event leaves RPC's window after about 7 days, but the grant stays on-chain, so a fresh console still lists it. */
+export const TRY_AGENT = "GDYPOVVBPHVWKAW4PQ3GLA3DQCUZF5IZMMFFJQUCN7TZEFJKG3IKOMYL";
 /** Stellar Asset Contracts: native XLM, and Circle's testnet USDC. */
 export const XLM_SAC = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 export const USDC_SAC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";

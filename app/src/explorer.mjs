@@ -11,12 +11,17 @@
 // still runs, for the create page and any account opened by address.
 //
 //   npm run explorer   →  http://localhost:4000
+//
+// Hosted on Vercel (server.mjs), the same app runs as one function with no
+// keys: nothing listens or polls in the background, each request for events
+// catches up first, and the index lives in the instance's temp folder.
 import express from "express";
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { StrKey, scValToNative, TransactionBuilder } from "@stellar/stellar-sdk";
 import {
-  ACCOUNT_WASM_HASH, DEFAULT_JUDGE, ESCROW_CONTRACT, PASSPHRASE, ROOT, TOKEN_SYMBOL, TRY_ACCOUNT, fromUnits, key, knownTokens,
+  ACCOUNT_WASM_HASH, DEFAULT_JUDGE, ESCROW_CONTRACT, PASSPHRASE, ROOT, TOKEN_SYMBOL, TRY_ACCOUNT, TRY_AGENT, TRY_FACILITATOR, TRY_START_LEDGER, fromUnits, key, knownTokens,
   optional, publicKeyOf, server, symbolOf,
 } from "./config.mjs";
 import { buildGrant, fund as fundAsOwner, send, withdraw as withdrawAsOwner } from "./revokeClient.mjs";
@@ -44,11 +49,14 @@ const MAX_OPEN_XLM = 5;
 
 const envAccount = optional("REVOKE_CONTRACT");
 const escrowId = ESCROW_CONTRACT();
-const facilitator = publicKeyOf("facilitator");
+// The facilitators whose transactions count as x402: app/.env's, and the shared test account's.
+const facilitators = new Set([publicKeyOf("facilitator"), TRY_FACILITATOR].filter(Boolean));
 const guardianKp = process.env.GUARDIAN_SECRET ? key("guardian") : null;
 const watcherKey = guardianKp?.publicKey() ?? null;
 const defaultJudge = publicKeyOf("judge") || DEFAULT_JUDGE;
-const dataDir = join(ROOT, "data");
+// Hosted on Vercel, only the temp folder is writable, and it lasts as long as the instance.
+const HOSTED = Boolean(process.env.VERCEL);
+const dataDir = HOSTED ? join(tmpdir(), "revoke-data") : join(ROOT, "data");
 mkdirSync(dataDir, { recursive: true });
 const short = (a) => `${String(a).slice(0, 6)}…`;
 
@@ -56,19 +64,22 @@ const native = (v) => JSON.parse(JSON.stringify(scValToNative(v), (_, x) => (typ
 
 // Which rail did a payment come through? An x402 payment is settled by the
 // facilitator, so the facilitator is the transaction's source account.
+// Returns null when RPC cannot say right now; poll() asks again later.
 const railCache = new Map();
 async function railOf(txHash) {
   if (railCache.has(txHash)) return railCache.get(txHash);
-  let rail = "direct";
   try {
     const t = await server.getTransaction(txHash);
     const env = t.envelopeXdr ?? t.envelope;
+    if (!env) return null; // not found (yet)
     const tx = TransactionBuilder.fromXDR(env.toXDR ? env.toXDR("base64") : env, PASSPHRASE);
     const src = tx.innerTransaction ? tx.innerTransaction.source : tx.source;
-    if (facilitator && src === facilitator) rail = "x402";
-  } catch {}
-  railCache.set(txHash, rail);
-  return rail;
+    const rail = facilitators.has(src) ? "x402" : "direct";
+    railCache.set(txHash, rail);
+    return rail;
+  } catch {
+    return null; // a passing RPC error
+  }
 }
 
 // A cursor is a TOID: the ledger sequence sits in the high 32 bits.
@@ -112,9 +123,13 @@ class Tracker {
     const latest = (await server.getLatestLedger()).sequence;
     // RPC keeps about 7 days of events. START_LEDGER (e.g. the deploy ledger)
     // avoids scanning ledgers from before the contract existed.
-    if (!db.startLedger) db.startLedger = (this.isEnv && Number(process.env.START_LEDGER)) || Math.max(latest - 20_000, 1);
+    // The shared test account starts at its own deploy ledger, so a fresh
+    // console shows all of its history that RPC still keeps.
+    if (!db.startLedger) db.startLedger = (this.isEnv && Number(process.env.START_LEDGER)) || (this.id === TRY_ACCOUNT && TRY_START_LEDGER) || Math.max(latest - 20_000, 1);
     const fresh = [];
-    // getEvents scans a bounded window per call; keep paging until caught up.
+    let retried = false;
+    // getEvents scans a window of ledgers per call (about 10,000 on testnet), so
+    // keep paging until the cursor reaches the latest ledger.
     for (let page = 0; page < 30; page++) {
       const req = { filters: [{ type: "contract", contractIds: [this.id, escrowId] }], limit: 200 };
       if (db.cursor) req.cursor = db.cursor;
@@ -123,16 +138,28 @@ class Tracker {
       try {
         res = await server.getEvents(req);
       } catch (e) {
-        // Start ledger outside RPC retention: move it forward and retry next tick.
-        const m = String(e?.message || e).match(/ledger range: (\d+)/);
-        if (m) { db.startLedger = Number(m[1]); db.cursor = null; }
-        break;
+        const msg = String(e?.message || e);
+        // Start ledger older than RPC keeps (about 7 days): start just inside its
+        // window, whose oldest edge moves every ledger, and try again at once.
+        const m = msg.match(/ledger range: (\d+)/);
+        if (m) { db.startLedger = Number(m[1]) + 12; db.cursor = null; }
+        else console.error(`events ${short(this.id)}: ${msg.slice(0, 200)}`);
+        if (retried) break;
+        retried = true;
+        if (!m) await new Promise((r) => setTimeout(r, 300));
+        continue;
       }
       await this.ingest(res.events, fresh);
       const moved = res.cursor && res.cursor !== db.cursor;
       db.cursor = res.cursor || db.cursor;
-      if (!moved || (res.events.length === 0 && res.latestLedger && cursorLedger(db.cursor) >= res.latestLedger)) break;
-      if (res.events.length < 200 && res.events.length > 0) break;
+      if (!moved || (res.latestLedger && cursorLedger(db.cursor) >= res.latestLedger)) break;
+    }
+    // Payments whose rail RPC could not tell yet: ask again, a few per poll.
+    for (const s of db.events.filter((x) => x.kind === "spend" && !x.rail).slice(0, 5)) {
+      const escrow = db.events.some((d) => d.kind === "deal" && d.tx === s.tx && d.data.action === "opened");
+      s.rail = escrow ? "escrow" : await railOf(s.tx);
+      // RPC forgets transactions after its window: stop asking after 10 tries.
+      if (!s.rail && (s.railTries = (s.railTries || 0) + 1) >= 10) s.rail = "unknown";
     }
     if (fresh.length) {
       await this.watch(fresh);
@@ -286,10 +313,15 @@ class Tracker {
     return this.balanceCache.list;
   }
 
-  /** Every agent ever granted on this account, plus app/.env's agent for app/.env's account. */
+  /**
+   * Every agent granted or seen paying on this account in the events RPC still
+   * keeps (about 7 days), plus app/.env's agent for app/.env's account and the
+   * shared test account's agent, whose grant outlives its event.
+   */
   knownAgents() {
-    const set = new Set(this.db.events.filter((e) => e.kind === "granted").map((e) => e.topics[0]));
+    const set = new Set(this.db.events.filter((e) => e.kind === "granted" || e.kind === "spend").map((e) => e.topics[0]));
     if (this.isEnv && process.env.AGENT_SECRET) set.add(key("agent").publicKey());
+    if (this.id === TRY_ACCOUNT) set.add(TRY_AGENT);
     return [...set];
   }
 
@@ -378,9 +410,21 @@ app.get("/api/config", (_req, res) => json(res, {
     .map(([name, role]) => ({ name, address: publicKeyOf(role) })).filter((m) => m.address),
 }));
 
+/** Hosted: no background loop, so catch up before answering, at most once per POLL_MS. */
+async function caughtUp(t) {
+  if (!HOSTED) return;
+  if (!t.polling && Date.now() - (t.polledAt || 0) >= POLL_MS) {
+    t.polling = t.poll()
+      .catch((e) => console.error(`poll ${short(t.id)}:`, e?.message || e))
+      .finally(() => { t.polledAt = Date.now(); t.polling = null; });
+  }
+  if (t.polling) await withTimeout(t.polling, 25_000, "catch-up").catch(() => {});
+}
+
 app.get("/api/events", async (req, res) => {
   try {
     const t = await trackerFor(req);
+    await caughtUp(t);
     json(res, { contractId: t.id, events: t.db.events, alerts: t.db.alerts });
   } catch (e) {
     fail(res, e);
@@ -388,7 +432,9 @@ app.get("/api/events", async (req, res) => {
 });
 app.get("/api/state", async (req, res) => {
   try {
-    json(res, await (await trackerFor(req)).state());
+    const t = await trackerFor(req);
+    await caughtUp(t); // the agent list comes from indexed grants
+    json(res, await t.state());
   } catch (e) {
     fail(res, e);
   }
@@ -425,9 +471,14 @@ app.get("/api/address", async (req, res) => {
 // Refuse owner actions that do not come from this page. A custom header
 // cannot be sent cross-site without a CORS preflight, which this server never
 // approves, so another website open in the same browser cannot trigger them.
+const hostOf = (o) => { try { return new URL(o).host; } catch { return ""; } };
 const consoleOnly = (req, res, next) => {
   const origin = req.get("origin");
-  const sameOrigin = !origin || new RegExp(`^http://(localhost|127\\.0\\.0\\.1):${PORT}$`).test(origin);
+  // Locally: only this console's own localhost origin, so a DNS-rebinding page cannot pass.
+  // Hosted: the page's origin must be the host Vercel routed the request to.
+  const sameOrigin = !origin || (HOSTED
+    ? [req.get("x-forwarded-host"), req.get("host")].includes(hostOf(origin))
+    : new RegExp(`^http://(localhost|127\\.0\\.0\\.1):${PORT}$`).test(origin));
   if (req.get("x-revoke-console") !== "1" || !sameOrigin || !req.is("application/json")) {
     return res.status(403).json({ error: "owner actions are only accepted from the Revoke console" });
   }
@@ -633,9 +684,12 @@ const loop = async () => {
   }
   setTimeout(loop, POLL_MS);
 };
-loop();
+// Hosted (Vercel): nothing polls in the background or listens; server.mjs exports the app.
+if (!HOSTED) loop();
 const PORT = Number(process.env.EXPLORER_PORT || 4000);
-app.listen(PORT, "127.0.0.1", () => {
+if (!HOSTED) app.listen(PORT, "127.0.0.1", () => {
   const list = [...trackers.keys()];
   console.log(`Revoke explorer on http://localhost:${PORT} (${list.length ? `contract ${envAccount ?? list[0]}${list.length > 1 ? ` + ${list.length - 1} more` : ""}` : "no account yet: create one at /console/create.html"})`);
 });
+
+export default app;

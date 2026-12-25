@@ -287,6 +287,30 @@ test("duplicate guard: the same paid URL is not paid for twice", async () => {
   assert.equal(calls, 6);
 });
 
+test("duplicate guard: copies sent at the same time share one payment", async () => {
+  let calls = 0;
+  const slow = async (url) => {
+    calls++;
+    await new Promise((r) => setTimeout(r, 30));
+    return new Response(JSON.stringify({ url, n: calls }), { status: 200, headers: { "payment-response": "x" } });
+  };
+  const f = dedupe(slow, 600);
+  const all = await Promise.all([1, 2, 3].map(() => f("http://shop/weather")));
+  assert.equal(calls, 1);
+  assert.ok((await Promise.all(all.map((r) => r.json()))).every((b) => b.n === 1));
+  assert.equal(all.filter((r) => r.headers.get("x-revoke-cached")).length, 2);
+  // A first copy that was not paid lets the others try on their own.
+  let tries = 0;
+  const refused = async () => {
+    tries++;
+    await new Promise((r) => setTimeout(r, 10));
+    return new Response("{}", { status: 402 });
+  };
+  const g = dedupe(refused, 600);
+  await Promise.all([1, 2].map(() => g("http://shop/x")));
+  assert.equal(tries, 2);
+});
+
 // ---------- escrow relay: what it refuses before touching the network ----------
 process.env.ESCROW_CONTRACT ??= StrKey.encodeContract(Buffer.alloc(32, 5));
 const { relay } = await import("../src/escrow.mjs");

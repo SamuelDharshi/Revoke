@@ -6,26 +6,41 @@ import { revokeSigner } from "./revokeSigner.mjs";
 
 /**
  * Duplicate guard: a GET for a URL this agent already paid for in the last
- * `secs` seconds gets the earlier answer back, with no new payment. Kept in
- * memory, so it covers one running agent (not separate CLI runs).
+ * `secs` seconds gets the earlier answer back, with no new payment. Copies of
+ * a GET still in flight wait for it rather than paying again. Kept in memory,
+ * so it covers one running agent (not separate CLI runs).
  */
 export function dedupe(f, secs = 600) {
   const paid = new Map(); // url -> { at, status, headers, body }
-  return async (url, init) => {
+  const inFlight = new Map(); // url -> the first copy's request
+  const replay = (hit) => new Response(hit.body, { status: hit.status, headers: { ...hit.headers, "x-revoke-cached": new Date(hit.at).toISOString() } });
+  const guarded = async (url, init) => {
     const k = String(url);
-    const now = Date.now();
     const get = !init?.method || init.method.toUpperCase() === "GET";
+    if (!(secs > 0 && get)) return f(url, init);
     const hit = paid.get(k);
-    if (secs > 0 && get && hit && now - hit.at < secs * 1000) {
-      return new Response(hit.body, { status: hit.status, headers: { ...hit.headers, "x-revoke-cached": new Date(hit.at).toISOString() } });
+    if (hit && Date.now() - hit.at < secs * 1000) return replay(hit);
+    if (inFlight.has(k)) {
+      await inFlight.get(k).catch(() => {});
+      return guarded(url, init); // answered from memory if the first copy paid, else tried on its own
     }
-    const res = await f(url, init);
-    const wasPaid = res.headers.get("payment-response") || res.headers.get("x-payment-response");
-    if (secs > 0 && get && res.ok && wasPaid) {
-      paid.set(k, { at: now, status: res.status, headers: Object.fromEntries(res.headers), body: await res.clone().arrayBuffer() });
+    const request = (async () => {
+      const now = Date.now();
+      const res = await f(url, init);
+      const wasPaid = res.headers.get("payment-response") || res.headers.get("x-payment-response");
+      if (res.ok && wasPaid) {
+        paid.set(k, { at: now, status: res.status, headers: Object.fromEntries(res.headers), body: await res.clone().arrayBuffer() });
+      }
+      return res;
+    })();
+    inFlight.set(k, request);
+    try {
+      return await request;
+    } finally {
+      inFlight.delete(k);
     }
-    return res;
   };
+  return guarded;
 }
 
 /**
