@@ -1,0 +1,192 @@
+// The console's wallet flow in headless Chrome, with a stand-in wallet: the
+// Varial library (/vendor/varial-sdk.js) is replaced by a fake that signs
+// nothing real, and owner and wallet requests are intercepted (see cdp.mjs),
+// so nothing is signed or sent. The fake connects as the shared test account's
+// real owner address (read from the console), so the console treats it as the
+// owner: not installed, wrong network, connect, Freeze and Grant through the
+// wallet, reconnecting on reload, switching accounts in the wallet,
+// disconnecting, opening the account a wallet owns, and the phone header.
+//
+//   node test/browser/wallet.mjs [base-url]      (default http://localhost:4000)
+import { consoleInfo, launch, reporter, sleep } from "./cdp.mjs";
+
+const base = (process.argv[2] || "http://localhost:4000").replace(/\/$/, "");
+const r = reporter();
+const { check, skip } = r;
+let page;
+try {
+  const { account: TRY, signing, state, local } = await consoleInfo(base);
+  const OWNER = state.owner;
+  const GUARDIAN = state.guardian;
+  const AGENT = state.agents?.[0]?.agent;
+  if (!OWNER || !GUARDIAN || !AGENT) throw new Error(`the console did not report the owner, guardian and an agent of ${TRY}`);
+  console.log(`${base}: ${TRY}, ${signing ? "with this console's own test key" : "view only"}; the stand-in wallet uses its owner ${OWNER.slice(0, 6)}…`);
+
+  // The fake wallet keeps its behaviour in sessionStorage, so it survives reloads.
+  const FAKE = `(() => {
+    const ss = (k, d) => sessionStorage.getItem(k) ?? d;
+    const log = (x) => { const a = JSON.parse(ss("fake-log", "[]")); a.push(x); sessionStorage.setItem("fake-log", JSON.stringify(a)); };
+    window.freighterApi = {
+      isConnected: async () => ({ isConnected: ss("fake-installed", "1") === "1" }),
+      isAllowed: async () => ({ isAllowed: ss("fake-allowed", "0") === "1" }),
+      requestAccess: async () => { sessionStorage.setItem("fake-allowed", "1"); log("requestAccess"); return { address: ss("fake-addr", "${OWNER}") }; },
+      getAddress: async () => ({ address: ss("fake-allowed", "0") === "1" ? ss("fake-addr", "${OWNER}") : "" }),
+      getNetworkDetails: async () => ss("fake-net", "test") === "test"
+        ? { network: "TESTNET", networkPassphrase: "Test SDF Network ; September 2015" }
+        : { network: "PUBLIC", networkPassphrase: "Public Global Stellar Network ; September 2015" },
+      disconnect: async () => { sessionStorage.setItem("fake-allowed", "0"); log("disconnect"); return {}; },
+      signTransaction: async (xdr, opts) => { log({ sign: xdr, opts }); return { signedTxXdr: "SIGNED:" + xdr, signerAddress: opts.address }; },
+    };
+  })();`;
+  let vendorLoads = 0;
+  page = await launch({
+    patterns: ["*/vendor/varial-sdk.js"],
+    handle: (p) => {
+      if (!p.request.url.endsWith("/vendor/varial-sdk.js")) return null;
+      vendorLoads++;
+      return { body: FAKE, type: "text/javascript" };
+    },
+  });
+  page.reply = (path) => (path === "/api/wallet/prepare" ? { xdr: "UNSIGNED", networkPassphrase: "Test SDF Network ; September 2015" } : { tx: "cd".repeat(32) });
+  const { js, until } = page;
+  const go = async (path) => {
+    await page.go(base + path);
+    await until(`!!document.querySelector("#tiles .tile, #agents table, #wallet button")`, 30000);
+    await sleep(600);
+  };
+  const toast = () => js(`document.getElementById("toast").innerText`);
+  const walletText = () => js(`document.getElementById("wallet").innerText`);
+  const fakeLog = () => js(`JSON.parse(sessionStorage.getItem("fake-log") || "[]")`);
+  const calls = page.calls;
+
+  await page.size(1280, 900);
+  await go("/console/?try=1");
+  await js(`localStorage.clear(); sessionStorage.clear()`);
+  calls.length = 0;
+  vendorLoads = 0;
+  await go("/console/?try=1");
+
+  // 1. Starts disconnected, without loading the wallet library.
+  check((await walletText()).includes("Connect wallet"), "header shows Connect wallet");
+  check(vendorLoads === 0, "wallet library not loaded before the user asks");
+
+  // 2. Not installed.
+  await js(`sessionStorage.setItem("fake-installed", "0")`);
+  await js(`document.querySelector('[data-wallet="connect"]').click()`);
+  check(await until(`document.getElementById("toast").innerText.includes("No Stellar wallet found")`), "no extension: says no wallet found", await toast());
+  check(await js(`!!document.querySelector("#toast a[href='https://varialwallet.com/']")`), "no extension: links varialwallet.com");
+  await js(`sessionStorage.setItem("fake-installed", "1")`);
+
+  // 3. Wrong network.
+  await js(`sessionStorage.setItem("fake-net", "pub")`);
+  await js(`document.querySelector('[data-wallet="connect"]').click()`);
+  check(await until(`document.getElementById("toast").innerText.includes("Switch it to Testnet")`), "mainnet wallet: asks to switch to Testnet", await toast());
+  check((await walletText()).includes("Connect wallet"), "mainnet wallet: stays disconnected");
+  await js(`sessionStorage.setItem("fake-net", "test")`);
+
+  // 4. Connect as the owner.
+  await js(`document.querySelector('[data-wallet="connect"]').click()`);
+  check(await until(`document.getElementById("wallet").innerText.includes("owner")`), "connected: shows the owner role", await walletText());
+  check((await walletText()).includes(OWNER.slice(0, 4)), "connected: shows the address");
+  check((await toast()).includes("signed in your wallet"), "connected: toast explains signing", await toast());
+
+  // 5. Freeze goes prepare -> wallet signs -> submit, and never through a server key.
+  calls.length = 0;
+  await js(`document.getElementById("freeze").click()`);
+  await js(`document.getElementById("freeze").click()`);
+  check(await until(`document.getElementById("toast").innerText.includes("confirmed")`), "freeze: confirmed (intercepted)", await toast());
+  const prep = calls.find((c) => c.path === "/api/wallet/prepare");
+  const sub = calls.find((c) => c.path === "/api/wallet/submit");
+  check(prep && prep.body.action === "freeze" && prep.body.source === OWNER && prep.header === "1", "freeze: prepare sent with the owner's address", JSON.stringify(prep));
+  const sig = (await fakeLog()).find((x) => x.sign);
+  check(sig && sig.sign === "UNSIGNED" && sig.opts.address === OWNER && sig.opts.networkPassphrase.startsWith("Test SDF"), "freeze: the wallet was asked to sign the prepared transaction", JSON.stringify(sig));
+  check(sub && sub.body.xdr === "SIGNED:UNSIGNED", "freeze: the signed transaction is relayed", JSON.stringify(sub));
+  check(!calls.some((c) => c.path.startsWith("/api/owner/")), "freeze: no server-key route used");
+  check((await toast()).includes("signed in your wallet"), "freeze: toast says signed in your wallet");
+
+  // 6. A reload reconnects without a prompt.
+  const asked = (await fakeLog()).filter((x) => x === "requestAccess").length;
+  await go("/console/");
+  check(await until(`document.getElementById("wallet").innerText.includes("owner")`), "reload: reconnects quietly");
+  check((await fakeLog()).filter((x) => x === "requestAccess").length === asked, "reload: no new access prompt");
+
+  // 7. Accounts switched inside the wallet.
+  await js(`sessionStorage.setItem("fake-addr", "${AGENT}")`);
+  check(await until(`document.getElementById("wallet").innerText.includes("not the owner")`, 9000), "switch in wallet: the agent is not the owner", await walletText());
+  await js(`sessionStorage.setItem("fake-addr", "${GUARDIAN}")`);
+  check(await until(`document.getElementById("wallet").innerText.includes("guardian")`, 9000), "switch in wallet: shows guardian", await walletText());
+  await js(`sessionStorage.setItem("fake-addr", "${OWNER}")`);
+  await until(`document.getElementById("wallet").innerText.includes("owner") && !document.getElementById("wallet").innerText.includes("not")`, 9000);
+
+  // 8. Grant from the agents page through the wallet.
+  await go("/console/agents.html");
+  await until(`document.getElementById("wallet").innerText.includes("owner")`);
+  calls.length = 0;
+  await js(`(() => { const f = document.getElementById("grant"); f.agent.value = "${AGENT}"; f.merchants.value = "${state.agents[0].grant?.merchants?.[0]?.[0] || GUARDIAN}:5"; f.budget.value = "10"; f.perCall.value = "2"; f.requestSubmit(); })()`);
+  check(await until(`document.getElementById("toast").innerText.includes("confirmed")`), "grant: confirmed (intercepted)", await toast());
+  const gp = calls.find((c) => c.path === "/api/wallet/prepare");
+  check(gp && gp.body.action === "grant" && gp.body.agent === AGENT && gp.body.budget === "10" && gp.body.merchants?.length === 1 && gp.body.source === OWNER, "grant: prepare carries the allowance", JSON.stringify(gp?.body));
+  check(!calls.some((c) => c.path.startsWith("/api/owner/")), "grant: no server-key route used");
+
+  // 9. Disconnect. With its own test key the console signs again; view only, it refuses.
+  await js(`document.querySelector('[data-wallet="disconnect"]').click()`);
+  check((await walletText()).includes("Connect wallet"), "disconnect: back to Connect wallet");
+  check(await until(`JSON.parse(sessionStorage.getItem("fake-log") || "[]").includes("disconnect")`), "disconnect: wallet access dropped too");
+  calls.length = 0;
+  if (signing) {
+    check((await toast()).includes("its own test key"), "disconnect: says the console's test key signs now", await toast());
+    await go("/console/");
+    check((await walletText()).includes("Connect wallet"), "disconnect: stays disconnected after reload");
+    await js(`document.getElementById("unfreeze").click()`);
+    check(await until(`document.getElementById("toast").innerText.includes("confirmed")`), "no wallet: unfreeze confirmed with the console's test key (intercepted)", await toast());
+    check((await toast()).includes("signed by this console's test key"), "no wallet: toast names the console's test key", await toast());
+    check(calls.some((c) => c.path === "/api/owner/unfreeze") && !calls.some((c) => c.path.startsWith("/api/wallet/")), "no wallet: used the console's own route");
+  } else {
+    check((await toast()).startsWith("Wallet disconnected") && !(await toast()).includes("test key"), "disconnect: plain message, no test key here", await toast());
+    await go("/console/");
+    check((await walletText()).includes("Connect wallet"), "disconnect: stays disconnected after reload");
+    await js(`document.getElementById("unfreeze").click()`);
+    check(await until(`document.getElementById("toast").innerText.includes("view only")`), "no wallet: unfreeze refused, view only", await toast());
+    check(calls.length === 0, "no wallet: nothing sent", JSON.stringify(calls));
+  }
+
+  // 9b. No account open: connecting the owner's wallet opens the account it owns.
+  await js(`localStorage.removeItem("revoke-account")`);
+  await go("/console/");
+  check((await js(`document.getElementById("status").innerText`)).includes("No account open"), "chooser: no account open");
+  await page.clickNav(`#chooser [data-wallet="connect"]`);
+  await until(`location.search.includes("account=")`, 8000);
+  if (await js(`location.search.includes("account=${TRY}")`)) {
+    check(true, "chooser: connecting the owner's wallet opens its account");
+    check(await until(`document.getElementById("wallet").innerText.includes("owner")`), "chooser: then reconnects quietly as owner", await walletText());
+    // 9c. Exit with the owner's wallet still connected stays on the choice.
+    await until(`!!document.querySelector("[data-exit-try]")`);
+    await page.clickNav(`[data-exit-try]`);
+    await sleep(3000); // time for the quiet reconnect to (not) open the account again
+    check(await js(`location.pathname === "/console/" && !location.search`), "exit with wallet connected: stays on /console/", await js("location.href"));
+    check((await js(`document.getElementById("status").innerText`)).includes("No account open"), "exit with wallet connected: the choice stays");
+    check((await walletText()).includes(OWNER.slice(0, 4)), "exit with wallet connected: wallet still connected", await walletText());
+  } else if (!local) {
+    skip("chooser: connecting the owner's wallet opens its account", "a hosted copy remembers accounts per server instance, and this request reached another one");
+  } else {
+    check(false, "chooser: connecting the owner's wallet opens its account", await js("location.href"));
+  }
+  await js(`document.querySelector('[data-wallet="disconnect"]')?.click()`);
+
+  // 10. Phone header, connected and not.
+  await page.size(390, 844, true);
+  await go("/console/?try=1");
+  check(await js(`document.documentElement.scrollWidth <= innerWidth`), "phone: no sideways scroll (disconnected)");
+  await js(`document.querySelector('[data-wallet="connect"]').click()`);
+  await until(`document.getElementById("wallet").innerText.includes("owner")`);
+  check(await js(`document.documentElement.scrollWidth <= innerWidth`), "phone: no sideways scroll (connected)");
+  await page.shot("wallet_phone_owner", 844);
+
+  check(page.errors.length === 0, "no exceptions or console errors", page.errors.join(" | "));
+} catch (e) {
+  check(false, "harness", e.message);
+} finally {
+  await page?.close();
+  console.log(r.failures ? `${r.failures} FAILED` : `ALL PASS${r.skipped ? ` (${r.skipped} skipped)` : ""}`);
+  process.exit(r.failures ? 1 : 0);
+}
