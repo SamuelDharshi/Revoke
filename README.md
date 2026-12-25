@@ -24,15 +24,19 @@ decides whether that signature may move money.
 allowance from a web page, approving each step in the Varial wallet (no Rust
 or Stellar CLI). An agent pays through a small JavaScript library, the
 `stellar revoke` CLI, or an MCP server that gives Claude, Cursor and other MCP
-clients a pay tool. Merchants keep the official x402 middleware.
+clients a pay tool. Merchants keep the official x402 middleware and point it
+at Revoke's facilitator, because the official facilitator rejects payments
+signed for a smart account.
 
 **Who it's for:** anyone running an AI agent that pays for things.
 
-**Quick look:** `cd app && npm install && npm run explorer`, open
-<http://localhost:4000> and press **Try as demo**. On a fresh clone it opens
-this project's own account on testnet, view only. After `npm run setup` it
-opens your local test account, where every owner action works without a
-wallet.
+**Quick look:** open <https://revoke-stellar.vercel.app> and press **Try as
+demo**. It opens this project's own account on testnet, view only: that copy
+holds no keys, so owner actions need an account of your own (**Create your
+account**, with the Varial wallet). The same app runs on your machine with
+`cd app && npm install && npm run explorer` at <http://localhost:4000>; after
+`npm run setup`, Try as demo there opens your local test account, where every
+owner action works without a wallet.
 
 | User | Their problem | What Revoke gives them |
 |---|---|---|
@@ -586,11 +590,16 @@ rule, for example "this merchant is not on the agent's allowed list".
 | MCP server | Sign payments as the agent | Pay past the account's rules (the account checks every payment), hold funds |
 
 Escrow payments count against the same daily budget, caps and rate limit as
-direct ones. A stolen agent key can also accept deals early, which costs no
-more than paying directly.
+direct ones. The escrow contract checks the agent's own signature, not the
+account's rules, so an agent key can accept its open deals (paying the
+merchant early) even after it is revoked or the account is frozen, and can
+accept a deal the owner disputed, which withdraws the dispute. That releases
+only money already locked for that deal's merchant; it moves nothing else.
 
-What a stolen agent key costs at most: one day's budget, at the rate limit,
-to merchants on the list, until the owner revokes it. The checks run in the
+What a stolen agent key costs at most: its daily budget for each UTC day until
+the owner revokes it or the guardian freezes the account, at the rate limit,
+to merchants on the list. Budgets reset at 00:00 UTC, so two days' budgets can
+go out within minutes either side of midnight. The checks run in the
 contract's `__check_auth`, so they hold for every client, not just this one.
 
 Not audited. Testnet only.
@@ -667,7 +676,10 @@ facilitator and packaging. Testing those found:
 - **`queryEvents` is not used.** The public testnet RPC answers
   `queryEvents` with "method not found" (it is served only by archival nodes,
   in beta), so the indexer uses `getEvents`. That covers RPC's retention
-  window, about 7 days.
+  window, 7 days: older payments, deals and alerts drop out of the console's
+  lists. The account's state, its allowances and balances are read from the
+  chain and stay, and the shared test account's agent is listed from its
+  on-chain grant after the grant's event has aged out.
 - **Testnet only, unaudited.** The demo uses native XLM by default so it
   runs with friendbot funds alone. `--asset testdollar` runs the same flow with
   a trustline asset. `--asset usdc` uses Circle's testnet USDC
@@ -695,9 +707,16 @@ facilitator and packaging. Testing those found:
   extension, and a wallet button that was never tried could fail for users.
   A Ledger may work through Varial; untested. **No passkeys**: signing in with
   a passkey needs a new account contract that checks WebAuthn signatures.
-- **The console is local.** The Create page runs on `npm run explorer` on
-  your machine; nobody hosts it. The watcher guards only accounts whose
-  guardian is this console's watcher key.
+- **The hosted console holds no keys.** <https://revoke-stellar.vercel.app>
+  runs the same explorer with no `app/.env`: Try as demo is view only there,
+  the Create page works with a wallet, and nothing freezes an account
+  automatically. The merchants, the scripted agent and the watcher run only on
+  your machine (`npm start`). It remembers which accounts a wallet owns per
+  server instance, so a returning wallet may have to reopen its account from
+  the link the Create page gave it.
+- The watcher guards only accounts whose guardian is the watcher key of the
+  console you run. An account made on a console without `app/.env`, including
+  the hosted one, gets no auto-freeze; its owner can still freeze it.
 - **The MCP server was tested with the MCP SDK's stdio client**, the way MCP
   apps start servers, not inside Claude Desktop or Cursor. Escrow purchases
   through it need the console's relay (`npm run explorer` with `app/.env`).
@@ -713,12 +732,33 @@ facilitator and packaging. Testing those found:
 - **A dispute does not take back the data**: the merchant has already
   answered. An agent that disputes everything loses only if the judge rules
   against it, so merchants should pick judges they trust.
+- **No judge timeout.** A disputed deal stays locked until its judge rules,
+  the payer or agent accepts it, or the merchant refunds it. If the judge
+  never answers, the money stays in escrow.
+- **The escrow does not check the account's rules once a deal is open** (see
+  *Security model*): a revoked agent, or one on a frozen account, can still
+  accept its open deals, including one the owner disputed. Closing that needs
+  a new escrow contract.
+- **The agent's disputes go through your console.** The agent holds no XLM
+  for fees, so the watcher key of the console you run relays its accept or
+  dispute. If that console is down for the whole window (120 seconds by
+  default), the agent's dispute is never sent and the merchant can claim the
+  deal, unless the owner presses Dispute in time from a console with their
+  wallet.
+- **Budgets are per agent.** There is no daily cap for the whole account:
+  ten agents with 10 XLM a day each can spend 100 XLM a day.
+- **The watcher's burst rule equals the rate limit.** By default it freezes
+  the account when one agent pays 3 times within 60 seconds, which is also the
+  allowance's rate limit, so an agent that uses its full rate gets frozen (the
+  scripted agent pauses 65 seconds for that reason). That is deliberate for
+  the demo. For real use, set the rate limit above the agent's normal pace and
+  `BURST_COUNT` between the two.
 - **A refund returns the money to the account but not the agent's daily
   budget**: the spend stays counted for that day.
 - The agent's check is generic (status, JSON, required fields, freshness).
   It cannot tell whether correct-looking data is true.
 - The duplicate guard is kept in memory, per process, and only for GET
-  requests that were paid.
+  requests that were paid. Copies sent at the same time wait for the first.
 - The escrow relay and the auto-freeze share the guardian key. They are
   queued one after the other so their sequence numbers never collide.
 - The current agent key was funded by friendbot. `npm run setup` now opens
