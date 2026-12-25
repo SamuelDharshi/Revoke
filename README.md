@@ -1,5 +1,7 @@
 # Revoke
 
+[![ci](https://github.com/SamuelDharshi/Revoke/actions/workflows/ci.yml/badge.svg)](https://github.com/SamuelDharshi/Revoke/actions/workflows/ci.yml)
+
 **An allowance for your AI agent that you can take back instantly.**
 
 Revoke is a Soroban smart account on Stellar. A person (the owner) keeps the
