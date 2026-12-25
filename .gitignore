@@ -1,0 +1,6 @@
+target/
+node_modules/
+.env
+test_snapshots/
+app/data/
+*.log
