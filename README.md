@@ -34,9 +34,11 @@ signed for a smart account.
 demo**. It opens this project's own account on testnet, view only: that copy
 holds no keys, so owner actions need an account of your own (**Create your
 account**, with the Varial wallet). The same app runs on your machine with
-`cd app && npm install && npm run explorer` at <http://localhost:4000>; after
-`npm run setup`, Try as demo there opens your local test account, where every
-owner action works without a wallet.
+`cd app && npm install && npm run explorer` at <http://localhost:4000>. To
+watch an agent pay, `npm run quickstart && npm start` sets up a test account
+with Node alone (no Rust) and runs the merchants and the agent; Try as demo
+there opens that local test account, where every owner action works without a
+wallet.
 
 | User | Their problem | What Revoke gives them |
 |---|---|---|
@@ -76,7 +78,9 @@ agent's ordinary key without giving it the funds.
 | Agent checks the answer before accepting (status, JSON, required fields, freshness) | ✅ `app/src/checks.mjs` |
 | Duplicate guard: the same paid GET within 10 minutes is answered from memory instead of paying again | ✅ in the x402 client |
 | Stellar CLI plugin (`stellar revoke …`) for agent checkout and owner controls | ✅ |
-| JavaScript unit tests, and a GitHub Actions workflow that runs both test suites and builds the contracts | ✅ 25 tests, `npm test` |
+| **Setup with Node only** (`npm run quickstart`): fresh keys with friendbot XLM, an account deployed from the account code already on testnet, its allowance and escrow through the public escrow contract with a judge key of your own; then `npm start` | ✅ run end to end on testnet on 25 December 2026 (UTC) from a clean copy, account [`CBCI6AIA…`](https://stellar.expert/explorer/testnet/contract/CBCI6AIAH7JGH4THCCXQGCMPLHUUIEMXI624QIRNRBBDH4GMXJYU5A52), every transaction signed by the keys quickstart made: x402 and escrow payments, refused payments, a dispute, and the judge's refund |
+| JavaScript unit tests, and a GitHub Actions workflow that runs both test suites and builds the contracts | ✅ 27 tests, `npm test` |
+| Browser tests (`npm run test:browser`): Try as demo, every page at desktop and phone width, the wallet flow with a stand-in wallet, a busy testnet | ✅ 4 suites, owner and wallet requests answered inside the test browser; pass against a console with the shared account's owner key, a fresh clone without it, and the hosted copy |
 | Stellar wallets other than Varial (xBull, LOBSTR, …), passkey sign-in | ❌ **not done**, see *Limitations* |
 | **MPP payments** | ❌ **not done**, see *Limitations* |
 | **Noir proof that a payment followed the policy** | ❌ **not done** |
@@ -136,7 +140,9 @@ script that signs with a throwaway test key. Every request the page sent was
 real, and so is every transaction below, but the owner-side ones were
 script-signed by that stand-in, not signed in Varial. Both throwaway keys were
 deleted after the tests, so this account can no longer be managed; it stays on
-testnet as a record.
+testnet as a record. That run's script is not in the repository, because it
+signs real transactions with a throwaway key; `npm run test:browser` checks the
+same pages with every transaction intercepted.
 
 - Revoke account: [`CDKYVGKHVNBXAV4QM774QHGUFVA7YNUAEIFTGI62LEGR74GZCZ3H3EXT`](https://stellar.expert/explorer/testnet/contract/CDKYVGKHVNBXAV4QM774QHGUFVA7YNUAEIFTGI62LEGR74GZCZ3H3EXT), deployed from the account code already on testnet (wasm `ba7162bd…`, the code of `CBYYDA6O…`); the escrow contract and judge are the current deployment's
 - Owner (stand-in wallet, throwaway key): `GD4NIBG7SQGT2A5772B2SULKC3E7HRSAFXIV2P2PN57KYAYDYSJL4DCQ`
@@ -241,9 +247,11 @@ with CLI checkout, revoke and re-grant transactions from the first round of test
 
 ## How to run
 
-Two ways in: create **your own account with a wallet** (needs only Node), or
-run **the full local demo** (Node, Rust and the Stellar CLI; it makes every
-key and deploys both contracts). Everything runs on testnet; no real money.
+Three ways in: create **your own account with a wallet** (needs only Node),
+run **the full demo with Node only** (`npm run quickstart`: it makes every key
+and an account from the code already on testnet), or run **the full local
+demo** that builds and deploys both contracts (Node, Rust and the Stellar
+CLI). Everything runs on testnet; no real money.
 
 Get the code first; the commands below start in the `Revoke` folder:
 
@@ -279,7 +287,29 @@ also has no watcher: you are your account's only guardian, and escrow accepts
 and disputes need a console with a relay key (the full local setup's) or
 `ESCROW_RELAY` pointing at one. To pay, your agent needs merchants whose
 facilitator understands Revoke accounts, such as the ones `npm run merchants`
-starts after `npm run setup`.
+starts after `npm run quickstart` or `npm run setup`.
+
+### The full demo with Node only
+
+**Needs:** Node 22.12+. No Rust, no Stellar CLI.
+
+```bash
+cd app
+npm install
+npm run quickstart     # new testnet keys with friendbot XLM, a Revoke account deployed from the
+                       # account code already on testnet, 100 XLM in it, the agent's allowance,
+                       # escrow through this project's escrow contract with a judge key of your
+                       # own; writes app/.env (about a minute)
+npm start              # the same run as npm run demo below: merchants, console, agent
+```
+
+It sets the same allowance as `npm run setup` (10 XLM a day, 2 per payment,
+3 payments a minute, merchants A and B), in XLM only. It compiles and deploys
+no contract code: the account runs the code of `CBYYDA6O…`, and escrow deals
+go through `CD2GB24K…` with a judge key of your own, the only judge your local
+merchants accept. It never replaces an existing `app/.env`, and writes it only after
+every step has worked. To settle the disputed deal afterwards:
+`npm run revoke -- deals`, then `npm run revoke -- judge <id> refund`.
 
 ### The full local demo
 
@@ -289,7 +319,7 @@ starts after `npm run setup`.
 ```bash
 # 1. Tests
 cargo test                   # 45 contract tests (account 30, escrow 15)
-(cd app && npm install && npm test)   # 25 JavaScript tests, no network
+(cd app && npm install && npm test)   # 27 JavaScript tests, no network
 
 # 2. App
 cd app
@@ -322,6 +352,22 @@ or dispute open deals on the console's Activity page.
 To see the automatic freeze, run `npm run burst`. It makes several quick
 payments. Each one is within policy, but the watcher sees the burst and freezes
 the account. Payments after that are refused until the owner unfreezes.
+
+### Browser tests
+
+```bash
+cd app && npm run test:browser                  # against a console on http://localhost:4000
+npm run test:browser -- https://revoke-stellar.vercel.app
+```
+
+Four suites drive a running console in headless Chrome: Try as demo and the
+choice screen, every page at desktop and phone width, the wallet flow with a
+stand-in wallet, and a busy testnet. Every owner and wallet request is
+answered inside the test browser, so no test signs or sends a transaction. On
+a console without the shared account's owner key (a fresh clone, the hosted
+copy), the checks that need that key are reported as skipped. Needs Chrome,
+Chromium or Edge (set `CHROME` to its path if it is not found). CI runs only
+`npm test`.
 
 ### MCP server
 
@@ -680,6 +726,13 @@ facilitator and packaging. Testing those found:
   lists. The account's state, its allowances and balances are read from the
   chain and stay, and the shared test account's agent is listed from its
   on-chain grant after the grant's event has aged out.
+- **Contract storage on testnet must be renewed.** The account contract
+  renews its own storage and its code for 30 days when an owner action or a
+  payment runs within 7 days of the end; the escrow contract does the same
+  when a deal opens. The shared test account, the escrow and the account code
+  now last until about 23 January 2027, the day the shared account's agent
+  allowance ends too. A run of `npm start` after 16 January renews the
+  contracts; payments after 23 January need a new allowance from the owner.
 - **Testnet only, unaudited.** The demo uses native XLM by default so it
   runs with friendbot funds alone. `--asset testdollar` runs the same flow with
   a trustline asset. `--asset usdc` uses Circle's testnet USDC
@@ -787,7 +840,10 @@ app/public/create.js        the Create account page (wizard)
 app/public/wallet.js        wallet adapter (Varial), the one place wallet APIs are called
 app/public/console-lib.js   console helpers (form checks, status), unit-tested
 app/public/style.css        styles for both (Lexend from Google Fonts, system fonts when offline)
-app/test/                   JavaScript unit tests
+app/src/quickstart.mjs      setup with Node only (no Rust or Stellar CLI)
+app/server.mjs              entry point of the hosted copy on Vercel (no keys)
+app/test/unit.test.mjs      JavaScript unit tests (npm test, run by CI)
+app/test/browser/           browser tests (npm run test:browser), owner actions intercepted
 app/README.md               the package's own README (library, MCP server, facilitator)
 .github/workflows/ci.yml    runs both test suites and builds the contracts
 docs/                       drafts: a launch post and go-to-market notes (not posted)
