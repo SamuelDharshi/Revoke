@@ -1,0 +1,57 @@
+{
+  "name": "revoke",
+  "version": "0.1.0",
+  "description": "Revoke: revocable, policy-bound agent spending on Stellar",
+  "scripts": {
+    "setup": "node src/setup.mjs",
+    "demo": "node src/demo.mjs",
+    "merchants": "node src/merchants.mjs",
+    "facilitator": "node src/facilitator-server.mjs",
+    "explorer": "node src/explorer.mjs",
+    "agent": "node src/agent.mjs",
+    "burst": "node src/burst.mjs",
+    "revoke": "node bin/stellar-revoke.mjs",
+    "test": "node --test test/unit.test.mjs",
+    "mcp": "node src/mcp.mjs"
+  },
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/SamuelDharshi/Revoke.git", "directory": "app" },
+  "homepage": "https://github.com/SamuelDharshi/Revoke#readme",
+  "bugs": "https://github.com/SamuelDharshi/Revoke/issues",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@stellar/stellar-sdk": "^17.4.0",
+    "@stellar/varial-sdk": "7.0.0",
+    "@x402/core": "^2.34.0",
+    "@x402/express": "^2.34.0",
+    "@x402/fetch": "^2.34.0",
+    "@x402/stellar": "^2.34.0",
+    "express": "^5.3.0",
+    "zod": "^4.6.7"
+  },
+  "type": "module",
+  "files": [
+    "src/",
+    "bin/",
+    "README.md"
+  ],
+  "exports": {
+    ".": "./src/pay.mjs",
+    "./pay": "./src/pay.mjs",
+    "./escrow": "./src/escrow.mjs",
+    "./facilitator": "./src/facilitator.mjs",
+    "./package.json": "./package.json"
+  },
+  "private": true,
+  "bin": {
+    "stellar-revoke": "bin/stellar-revoke.mjs",
+    "revoke-mcp": "src/mcp.mjs"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "overrides": {
+    "axios": "^1.23.0",
+    "semver": "^7.8.6"
+  }
+}

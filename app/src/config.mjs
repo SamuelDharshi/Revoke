@@ -1,0 +1,76 @@
+import { readFileSync, existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+import { Keypair, Networks, rpc } from "@stellar/stellar-sdk";
+
+export const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+/**
+ * One line of a .env file as [name, value], or null for blank and comment lines.
+ * A space then "#" ends the value, so settings pasted with their comments (as the
+ * Create page shows them) still load; no key, contract ID or URL has " #" in it.
+ */
+export function parseEnvLine(line) {
+  const m = line.match(/^\s*([A-Z0-9_]+)\s*=(.*)$/);
+  return m ? [m[1], m[2].replace(/\s+#.*$/, "").trim()] : null;
+}
+
+// Minimal .env loader (no extra dependency).
+const envFile = join(ROOT, ".env");
+if (existsSync(envFile)) {
+  for (const line of readFileSync(envFile, "utf8").split(/\r?\n/)) {
+    const kv = parseEnvLine(line);
+    if (kv && !(kv[0] in process.env)) process.env[kv[0]] = kv[1];
+  }
+}
+
+function need(name) {
+  const v = process.env[name];
+  if (!v) throw new Error(`Missing ${name} in app/.env (see .env.example)`);
+  return v;
+}
+
+export const NETWORK = "stellar:testnet";
+export const PASSPHRASE = Networks.TESTNET;
+export const RPC_URL = process.env.RPC_URL || "https://soroban-testnet.stellar.org";
+export const server = new rpc.Server(RPC_URL);
+
+export const REVOKE_CONTRACT = () => need("REVOKE_CONTRACT");
+export const TOKEN_CONTRACT = () => need("TOKEN_CONTRACT");
+/** The Revoke escrow contract: setup deploys one; without app/.env, this project's public one. */
+export const ESCROW_CONTRACT = () => process.env.ESCROW_CONTRACT || DEFAULT_ESCROW;
+/** Display name of the token; setup writes it (XLM, TESTDOLLAR or USDC). */
+export const TOKEN_SYMBOL = () => process.env.TOKEN_SYMBOL || "XLM";
+export const key = (role) => Keypair.fromSecret(need(`${role.toUpperCase()}_SECRET`));
+
+/** A variable that may be missing (the explorer also runs with no app/.env). */
+export const optional = (name) => process.env[name] || null;
+/** The public key for a role, or null when app/.env has no secret for it. */
+export const publicKeyOf = (role) => (process.env[`${role.toUpperCase()}_SECRET`] ? key(role).publicKey() : null);
+
+// ---- public testnet contracts and keys ----
+// The console's "create my account" page deploys new Revoke accounts from the
+// account contract code already on testnet (no Rust or Stellar CLI needed),
+// and offers this project's escrow contract and judge. app/.env overrides them.
+/** sha256 of revoke_account.wasm, the code of the account CBYYDA6O… */
+export const ACCOUNT_WASM_HASH = process.env.ACCOUNT_WASM_HASH || "ba7162bd0bcde01cb4a66653eb50f0ecf0d0ae394c8a9e3ead09abc782ffbca5";
+export const DEFAULT_ESCROW = "CD2GB24KT7FBQUQ2VG4E6XGEVZBKDOGQBI2BS6GFQRW66JB3T7IROTCZ";
+export const DEFAULT_JUDGE = "GDKU2UBUDYIWS4OVQ42K5GLYNCJ7TOQWN5LUGLZWDYRCBZGFGK3FMXKK";
+/** Stellar Asset Contracts: native XLM, and Circle's testnet USDC. */
+export const XLM_SAC = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
+export const USDC_SAC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
+
+/** The tokens the console can fund, grant and show: app/.env's token, XLM and USDC. */
+export function knownTokens() {
+  const list = [];
+  const add = (contract, symbol) => { if (contract && !list.some((t) => t.contract === contract)) list.push({ contract, symbol }); };
+  add(process.env.TOKEN_CONTRACT, process.env.TOKEN_SYMBOL || "XLM");
+  add(XLM_SAC, "XLM");
+  add(USDC_SAC, "USDC");
+  return list;
+}
+export const symbolOf = (contract) => knownTokens().find((t) => t.contract === contract)?.symbol ?? "tokens";
+
+/** Token amounts are in stroops (7 decimals). */
+export const toUnits = (x) => BigInt(Math.round(Number(x) * 1e7));
+export const fromUnits = (x) => (Number(x) / 1e7).toFixed(7).replace(/\.?0+$/, "");
