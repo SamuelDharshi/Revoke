@@ -1,0 +1,409 @@
+// Unit tests for the off-chain pieces. No network: `npm test`.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Address, Keypair, StrKey, xdr } from "@stellar/stellar-sdk";
+import { createEd25519Signer } from "@x402/stellar";
+
+const ACCOUNT = StrKey.encodeContract(Buffer.alloc(32, 7));
+const TOKEN = StrKey.encodeContract(Buffer.alloc(32, 9));
+process.env.TOKEN_CONTRACT ??= TOKEN;
+process.env.REVOKE_CONTRACT ??= ACCOUNT;
+
+const { buildGrant } = await import("../src/revokeClient.mjs");
+const { revokeSigner } = await import("../src/revokeSigner.mjs");
+const { DelegatedExactStellarScheme } = await import("../src/facilitator.mjs");
+
+const agent = Keypair.random();
+const facilitatorKey = Keypair.random();
+const merchant = Keypair.random().publicKey();
+
+// ---------- buildGrant ----------
+test("buildGrant converts units and sorts merchants", () => {
+  const [a, b] = [Keypair.random().publicKey(), Keypair.random().publicKey()].sort().reverse();
+  const g = buildGrant({ budget: "10", perCall: "2", merchants: [`${a}:5`, `${b}:1.5`], maxCalls: 3 });
+  assert.equal(g.daily_budget, 100_000_000n);
+  assert.equal(g.per_call_cap, 20_000_000n);
+  assert.deepEqual([...g.merchants.keys()], [b, a]); // sorted
+  assert.equal(g.merchants.get(b), 15_000_000n);
+  assert.equal(g.max_calls, 3);
+  assert.equal(g.window_secs, 60n); // default window when a limit is set
+});
+
+test("buildGrant rejects bad input", () => {
+  assert.throws(() => buildGrant({ budget: "0", perCall: "1", merchants: ["G:1"] }));
+  assert.throws(() => buildGrant({ budget: "10", perCall: "1", merchants: [] }));
+});
+
+// ---------- auth entries ----------
+function unsignedEntry() {
+  return new xdr.SorobanAuthorizationEntry({
+    credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
+      new xdr.SorobanAddressCredentials({
+        address: new Address(ACCOUNT).toScAddress(),
+        nonce: 1n,
+        signatureExpirationLedger: 100,
+        signature: xdr.ScVal.scvVoid(),
+      }),
+    ),
+    rootInvocation: new xdr.SorobanAuthorizedInvocation({
+      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+        new xdr.InvokeContractArgs({ contractAddress: new Address(TOKEN).toScAddress(), functionName: "transfer", args: [] }),
+      ),
+      subInvocations: [],
+    }),
+  });
+}
+
+const signedByAgent = () => revokeSigner(agent, ACCOUNT).authorizeEntry(unsignedEntry(), null, 100);
+
+test("revokeSigner turns the entry into a Zipper delegated entry signed by the agent", async () => {
+  const e = await signedByAgent();
+  assert.equal(e.credentials.type, "sorobanCredentialsAddressWithDelegates");
+  const c = e.credentials.addressWithDelegates;
+  assert.equal(Address.fromScAddress(c.addressCredentials.address).toString(), ACCOUNT);
+  assert.equal(c.addressCredentials.signature.type, "scvVoid"); // the account itself signs nothing
+  assert.equal(c.delegates.length, 1);
+  assert.equal(Address.fromScAddress(c.delegates[0].address).toString(), agent.publicKey());
+  assert.notEqual(c.delegates[0].signature.type, "scvVoid");
+});
+
+// ---------- facilitator ----------
+const scheme = new DelegatedExactStellarScheme([createEd25519Signer(facilitatorKey.secret(), "stellar:testnet")]);
+const check = (entries, from = ACCOUNT) =>
+  scheme.validateAuthEntries({ auth: entries }, scheme.facilitatorSafetyAddresses, from, 100);
+
+test("facilitator accepts a signed delegated entry from the payer", async () => {
+  assert.equal(check([await signedByAgent()]), undefined);
+});
+
+test("facilitator rejects an unsigned entry", () => {
+  assert.equal(check([unsignedEntry()]).invalidReason, "invalid_exact_stellar_payload_unexpected_pending_signatures");
+});
+
+test("facilitator rejects when the payer did not sign", async () => {
+  const other = StrKey.encodeContract(Buffer.alloc(32, 3));
+  assert.equal(check([await signedByAgent()], other).invalidReason, "invalid_exact_stellar_payload_missing_payer_signature");
+});
+
+test("facilitator rejects itself as a delegate", async () => {
+  const e = await revokeSigner(facilitatorKey, ACCOUNT).authorizeEntry(unsignedEntry(), null, 100);
+  assert.equal(check([e]).invalidReason, "invalid_exact_stellar_payload_facilitator_in_auth");
+});
+
+test("facilitator rejects a far-future signature expiry", async () => {
+  const e = await revokeSigner(agent, ACCOUNT).authorizeEntry(unsignedEntry(), null, 10_000);
+  assert.equal(check([e]).invalidReason, "invalid_exact_stellar_signature_expiration_too_far");
+});
+
+// ---------- simulation events ----------
+function event(contract, topics, data) {
+  return {
+    event: {
+      type: { name: "contract" },
+      contractId: new Address(contract).toScAddress().contractId,
+      body: { v0: { topics, data } },
+    },
+  };
+}
+const sym = (s) => xdr.ScVal.scvSymbol(s);
+const addr = (a) => new Address(a).toScVal();
+const i128 = (n) => xdr.ScVal.scvI128(new xdr.Int128Parts({ hi: 0n, lo: BigInt(n) }));
+const transfer = (amount) => event(TOKEN, [sym("transfer"), addr(ACCOUNT), addr(merchant)], i128(amount));
+const spendRecord = () => event(ACCOUNT, [sym("spend"), addr(agent.publicKey()), addr(merchant)], i128(1));
+const events = (list) => scheme.validateSimulationEvents(list, ACCOUNT, merchant, 5_000_000n, TOKEN);
+
+test("payer's own bookkeeping event is set aside; the transfer is still checked", () => {
+  assert.equal(events([spendRecord(), transfer(5_000_000)]), undefined);
+  assert.equal(events([spendRecord(), transfer(4_000_000)]).invalidReason, "invalid_exact_stellar_payload_event_wrong_amount");
+});
+
+test("events from any other contract are still rejected", () => {
+  const stranger = StrKey.encodeContract(Buffer.alloc(32, 5));
+  const r = events([event(stranger, [sym("spend"), addr(ACCOUNT), addr(merchant)], i128(1)), transfer(5_000_000)]);
+  assert.equal(r.invalidReason, "invalid_exact_stellar_payload_event_not_transfer");
+});
+
+// ---------- readable refusals ----------
+const { explainRejection } = await import("../src/explain.mjs");
+const shop = Keypair.random().publicKey();
+function fakeChain({ frozen = false, grant, spent = 0n, atMerchant = 0n } = {}) {
+  return async (method) =>
+    ({ frozen, get_grant: grant, spent_today: spent, spent_today_at: atMerchant })[method];
+}
+const baseGrant = () => ({
+  token: TOKEN,
+  daily_budget: 100_000_000n,
+  per_call_cap: 20_000_000n,
+  merchants: [[shop, 50_000_000n]],
+  expires_at: BigInt(Math.floor(Date.now() / 1000) + 3600),
+  max_calls: 3,
+  window_secs: 60n,
+});
+const why = (state, amount = 5_000_000n, to = shop, token = TOKEN) =>
+  explainRejection(agent.publicKey(), token, to, amount, fakeChain(state));
+
+test("explains each rule in the order the contract checks it", async () => {
+  assert.equal(await why({ frozen: true, grant: baseGrant() }), "the account is frozen");
+  assert.match(await why({ grant: null }), /no allowance/);
+  assert.match(await why({ grant: { ...baseGrant(), expires_at: 1n } }), /expired/);
+  assert.match(await why({ grant: baseGrant() }, 5n, shop, ACCOUNT), /token/);
+  assert.match(await why({ grant: baseGrant() }, 5n, Keypair.random().publicKey()), /allowed list/);
+  assert.equal(await why({ grant: baseGrant() }, 30_000_000n), "3 is over the 2 per-payment cap");
+  assert.match(await why({ grant: baseGrant(), spent: 99_000_000n }), /daily budget/);
+  assert.match(await why({ grant: baseGrant(), atMerchant: 48_000_000n }), /merchant's daily cap/);
+  assert.match(await why({ grant: baseGrant() }), /rate limit: at most 3 payments in any 60s/);
+});
+
+// ---------- owner console helpers (public/console-lib.js) ----------
+const lib = await import("../public/console-lib.js");
+
+test("console: agent status covers every state", () => {
+  const grant = { expires_at: "2000" };
+  assert.equal(lib.agentStatus({ grant: null }, false, 1000, true), "revoked");
+  assert.equal(lib.agentStatus({ grant: null }, false, 1000, false), "none");
+  assert.equal(lib.agentStatus({ grant }, false, 2000), "expired");
+  assert.equal(lib.agentStatus({ grant }, true, 1000), "frozen");
+  assert.equal(lib.agentStatus({ grant }, false, 1000), "active");
+});
+
+test("console: the allowance form is checked like the contract's check_policy", () => {
+  const shopA = Keypair.random().publicKey();
+  const ok = { agent: agent.publicKey(), budget: "10", perCall: "2", maxCalls: "3", window: "60", days: "30", merchants: `${shopA}:5` };
+  assert.deepEqual(lib.checkAllowance(ok), []);
+  assert.deepEqual(lib.checkAllowance({ ...ok, maxCalls: "0", window: "" }), []); // no rate limit needs no window
+  assert.match(lib.checkAllowance({ ...ok, perCall: "11" }).join(), /more than the daily budget/);
+  assert.match(lib.checkAllowance({ ...ok, maxCalls: "51" }).join(), /0 to 50/);
+  assert.match(lib.checkAllowance({ ...ok, window: "0" }).join(), /1 to 86400/);
+  assert.match(lib.checkAllowance({ ...ok, agent: "GABC" }).join(), /agent address/);
+  assert.match(lib.checkAllowance({ ...ok, merchants: `${shopA}:0` }).join(), /daily cap above 0/);
+  assert.match(lib.checkAllowance({ ...ok, merchants: "" }).join(), /at least one merchant/);
+});
+
+test("console: the allowance summary reads like the policy", () => {
+  const shopA = Keypair.random().publicKey();
+  const f = { budget: "10", perCall: "2", maxCalls: "3", window: "60", days: "30", merchants: `${shopA}:5` };
+  assert.equal(lib.allowanceSummary(f, "XLM"),
+    `Up to 10 XLM a day, at most 2 per payment, only at 1 merchant (${lib.short(shopA)} up to 5 a day), at most 3 payments every 60 seconds, for 30 days.`);
+  assert.match(lib.allowanceSummary({ ...f, maxCalls: "0", days: "1" }), /with no rate limit, for 1 day\.$/);
+});
+
+test("console: per-merchant spend counts only today's UTC payments to that merchant", () => {
+  const [who, m1, m2] = [1, 2, 3].map(() => Keypair.random().publicKey());
+  const spend = (at, to, amount) => ({ kind: "spend", at, topics: [who, to], data: { amount: String(amount) } });
+  const events = [
+    spend("2026-12-24T00:00:01Z", m1, 5_000_000),
+    spend("2026-12-24T15:59:00Z", m1, 10_000_000),
+    spend("2026-12-23T23:59:59Z", m1, 70_000_000), // the day before (UTC)
+    spend("2026-12-24T10:00:00Z", m2, 20_000_000), // another merchant
+    { kind: "granted", at: "2026-12-24T10:00:00Z", topics: [who], data: {} },
+  ];
+  assert.equal(lib.spentTodayAt(events, who, m1, Date.parse("2026-12-24T16:00:00Z")), 15_000_000);
+});
+
+// ---------- escrow: what the agent checks before accepting ----------
+const { checkPurchase, dealProblem } = await import("../src/checks.mjs");
+
+test("escrow: the agent accepts fresh, complete data", () => {
+  const now = Date.parse("2026-12-25T10:00:00Z");
+  const fresh = JSON.stringify({ item: "weather", servedAt: "2026-12-25T09:59:00Z" });
+  assert.equal(checkPurchase({ status: 200, text: fresh }, { now, required: ["item"] }), null);
+});
+
+test("escrow: the agent disputes missing, broken or stale data", () => {
+  const now = Date.parse("2026-12-25T10:00:00Z");
+  const c = (status, text, o = {}) => checkPurchase({ status, text }, { now, ...o });
+  assert.match(c(500, "oops"), /HTTP 500/);
+  assert.match(c(200, "   "), /empty/);
+  assert.match(c(200, "<html>"), /not valid JSON/);
+  assert.match(c(200, "{}"), /no data/);
+  assert.match(c(200, '{"a":1}', { required: ["a", "b"] }), /missing b/);
+  assert.match(c(200, '{"servedAt":"2026-12-23T10:00:00Z"}'), /out of date \(2 days old/);
+  assert.match(c(200, '{"servedAt":"yesterday-ish"}'), /not a date/);
+  assert.match(c(200, '{"servedAt":"2026-12-26T10:00:00Z"}'), /in the future/);
+  assert.equal(c(200, '{"servedAt":"2026-12-25T09:00:00Z"}', { maxAgeSecs: 7200 }), null);
+});
+
+test("escrow: the merchant serves only for its own, exact, held deal", () => {
+  const judge = Keypair.random().publicKey();
+  const want = { payTo: merchant, token: TOKEN, price: 5_000_000n, judges: [judge], memo: "ab".repeat(32), maxWindowSecs: 600 };
+  const deal = { merchant, token: TOKEN, amount: 5_000_000n, judge, memo: "ab".repeat(32), status: "Held", openedAt: 1000, releaseAt: 1120 };
+  assert.equal(dealProblem(deal, want), null);
+  assert.match(dealProblem(null, want), /no escrow deal/);
+  assert.match(dealProblem({ ...deal, merchant: Keypair.random().publicKey() }, want), /someone else/);
+  assert.match(dealProblem({ ...deal, token: ACCOUNT }, want), /another token/);
+  assert.match(dealProblem({ ...deal, amount: 4_999_999n }, want), /the price is/);
+  assert.match(dealProblem({ ...deal, memo: "cd".repeat(32) }, want), /another request/);
+  assert.match(dealProblem({ ...deal, judge: Keypair.random().publicKey() }, want), /judge/);
+  assert.match(dealProblem({ ...deal, status: "Released" }, want), /not Held/);
+  assert.match(dealProblem({ ...deal, releaseAt: 1000 + 601 }, want), /window/);
+});
+
+// ---------- escrow: deals in the console ----------
+const { dealsFrom, untilDeadline } = await import("../public/console-lib.js");
+
+test("console: escrow deals are rebuilt from events, in every outcome", () => {
+  const A = Keypair.random().publicKey();
+  const ev = (id, action, tx) => ({ kind: "deal", topics: [id, ACCOUNT], at: "2026-12-25T10:00:00Z", tx,
+    data: { action, agent: A, merchant, token: TOKEN, amount: "5000000", release_at: "1800000120", by: null } });
+  const deals = dealsFrom([
+    ev(1, "opened", "t1"), ev(1, "accepted", "t2"),
+    ev(2, "opened", "t3"), ev(2, "disputed", "t4"), ev(2, "judge_refund", "t5"),
+    ev(3, "opened", "t6"),
+    ev(4, "opened", "t7"), ev(4, "disputed", "t8"),
+    { kind: "spend", topics: [A, merchant], data: {} },
+  ]);
+  assert.deepEqual(deals.map((d) => [d.id, d.status, d.history.length]), [
+    ["1", "Released", 2], ["2", "Refunded", 3], ["3", "Held", 1], ["4", "Disputed", 2],
+  ]);
+  assert.equal(deals[1].history[2].tx, "t5");
+  assert.equal(untilDeadline(1_800_000_120, 1_800_000_000), "in 2m 0s");
+  assert.equal(untilDeadline(1_800_000_120, 1_800_000_100), "in 20s");
+  assert.equal(untilDeadline(1_800_000_120, 1_800_000_120), "passed");
+});
+
+// ---------- duplicate guard ----------
+const { dedupe } = await import("../src/pay.mjs");
+
+test("duplicate guard: the same paid URL is not paid for twice", async () => {
+  let calls = 0;
+  const fake = async (url) => {
+    calls++;
+    const paid = !String(url).includes("free");
+    return new Response(JSON.stringify({ url, n: calls }), { status: 200, headers: paid ? { "payment-response": "x" } : {} });
+  };
+  const f = dedupe(fake, 600);
+  const a = await f("http://shop/weather");
+  const b = await f("http://shop/weather");
+  assert.equal(calls, 1);
+  assert.deepEqual(await b.json(), await a.json());
+  assert.ok(b.headers.get("x-revoke-cached"));
+  await f("http://shop/weather?city=b"); // a different request is bought
+  await f("http://shop/free");
+  await f("http://shop/free"); // nothing was paid, so nothing is cached
+  assert.equal(calls, 4);
+  const off = dedupe(fake, 0);
+  await off("http://shop/x");
+  await off("http://shop/x");
+  assert.equal(calls, 6);
+});
+
+// ---------- escrow relay: what it refuses before touching the network ----------
+process.env.ESCROW_CONTRACT ??= StrKey.encodeContract(Buffer.alloc(32, 5));
+const { relay } = await import("../src/escrow.mjs");
+const { Account, Asset, Networks, Operation, TransactionBuilder } = await import("@stellar/stellar-sdk");
+
+function callXdr(fn, auth, op) {
+  const src = Keypair.random();
+  return new TransactionBuilder(new Account(src.publicKey(), "1"), { fee: "100", networkPassphrase: Networks.TESTNET })
+    .addOperation(op ?? Operation.invokeContractFunction({ contract: ACCOUNT, function: fn, args: [], auth }))
+    .setTimeout(60).build().toXDR();
+}
+const entryFor = (credentials) => new xdr.SorobanAuthorizationEntry({
+  credentials,
+  rootInvocation: new xdr.SorobanAuthorizedInvocation({
+    function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+      new xdr.InvokeContractArgs({ contractAddress: new Address(ACCOUNT).toScAddress(), functionName: "pay_escrow", args: [] }),
+    ),
+    subInvocations: [],
+  }),
+});
+const addressCreds = (addr) => xdr.SorobanCredentials.sorobanCredentialsAddress(new xdr.SorobanAddressCredentials({
+  address: new Address(addr).toScAddress(), nonce: 1n, signatureExpirationLedger: 100, signature: xdr.ScVal.scvVoid(),
+}));
+
+test("escrow relay refuses calls it was not told to send, and anything the relay itself would authorize", async () => {
+  const me = Keypair.random();
+  const yes = () => true;
+  await assert.rejects(relay("not xdr", me, yes), /not a Stellar transaction/);
+  const payment = Operation.payment({ destination: Keypair.random().publicKey(), asset: Asset.native(), amount: "1" });
+  await assert.rejects(relay(callXdr(null, [], payment), me, yes), /does not send that call/);
+  await assert.rejects(relay(callXdr("pay_escrow", [entryFor(addressCreds(agent.publicKey()))]), me, () => false), /does not send that call/);
+  await assert.rejects(relay(callXdr("pay_escrow", []), me, yes), /no signed authorization/);
+  await assert.rejects(relay(callXdr("pay_escrow", [entryFor(xdr.SorobanCredentials.sorobanCredentialsSourceAccount())]), me, yes), /only address-signed/);
+  await assert.rejects(relay(callXdr("pay_escrow", [entryFor(addressCreds(me.publicKey()))]), me, yes), /cannot sign for itself/);
+});
+
+// ---------- wallet transactions the explorer relays (src/accounts.mjs) ----------
+const { classifyWalletTx } = await import("../src/accounts.mjs");
+const { XLM_SAC, USDC_SAC, ACCOUNT_WASM_HASH, parseEnvLine } = await import("../src/config.mjs");
+const sdk = await import("@stellar/stellar-sdk");
+
+test("wallet relay: accepts each console transaction and names its kind", () => {
+  const me = Keypair.random().publicKey();
+  const guardian = Keypair.random().publicKey();
+  const mine = StrKey.encodeContract(Buffer.alloc(32, 3));
+  const ctx = { wasmHashes: new Set([ACCOUNT_WASM_HASH]), tokens: new Set([XLM_SAC, USDC_SAC]), accounts: new Map([[mine, { owner: me }]]), maxStartingBalance: 5 };
+  const txOf = (source, ...ops) => {
+    const b = new sdk.TransactionBuilder(new sdk.Account(source, "1"), { fee: "100", networkPassphrase: sdk.Networks.TESTNET });
+    ops.forEach((o) => b.addOperation(o));
+    return b.setTimeout(60).build();
+  };
+  const addr = (a) => sdk.nativeToScVal(a, { type: "address" });
+  const create = (o = {}) => sdk.Operation.createCustomContract({
+    address: new Address(o.deployer ?? me), wasmHash: Buffer.from(o.wasm ?? ACCOUNT_WASM_HASH, "hex"), salt: Buffer.alloc(32, 1),
+    constructorArgs: o.args ?? [addr(me), addr(guardian)],
+  });
+  const call = (contract, fn, args) => sdk.Operation.invokeContractFunction({ contract, function: fn, args });
+  const transfer = (token, from, to) => call(token, "transfer", [addr(from), addr(to), sdk.nativeToScVal(10n, { type: "i128" })]);
+  const kind = (tx) => classifyWalletTx(tx, ctx);
+
+  assert.deepEqual(kind(txOf(me, create())), { kind: "create", guardian });
+  assert.equal(kind(txOf(me, sdk.Operation.createAccount({ destination: guardian, startingBalance: "2" }))).kind, "open");
+  assert.deepEqual(kind(txOf(me, transfer(XLM_SAC, me, mine))), { kind: "fund", account: mine, token: XLM_SAC });
+  assert.deepEqual(kind(txOf(me, transfer(USDC_SAC, mine, me))), { kind: "withdraw", account: mine, token: USDC_SAC });
+  assert.deepEqual(kind(txOf(me, call(mine, "grant", []))), { kind: "call", account: mine, method: "grant" });
+  assert.equal(kind(txOf(me, call(mine, "set_escrow", []))).method, "set_escrow");
+
+  const other = Keypair.random().publicKey();
+  assert.throws(() => kind(txOf(me, create({ wasm: "11".repeat(32) }))), /only Revoke accounts/);
+  assert.throws(() => kind(txOf(me, create({ deployer: other }))), /created by the wallet/);
+  assert.throws(() => kind(txOf(me, create({ args: [addr(other), addr(guardian)] }))), /owner must be the wallet/);
+  assert.throws(() => kind(txOf(me, create({ args: [addr(me)] }))), /owner must be the wallet/);
+  assert.throws(() => kind(txOf(me, sdk.Operation.createAccount({ destination: guardian, startingBalance: "50" }))), /more than 5 XLM/);
+  assert.throws(() => kind(txOf(other, transfer(XLM_SAC, mine, other))), /out of one by its owner/); // not the owner
+  assert.throws(() => kind(txOf(me, transfer(XLM_SAC, me, other))), /only into a Revoke account/);
+  assert.throws(() => kind(txOf(me, transfer(TOKEN, me, mine))), /only console actions/); // unknown token
+  assert.throws(() => kind(txOf(me, call(mine, "upgrade", []))), /only console actions/);
+  assert.throws(() => kind(txOf(me, call(StrKey.encodeContract(Buffer.alloc(32, 4)), "grant", []))), /only console actions/);
+  assert.throws(() => kind(txOf(me, sdk.Operation.payment({ destination: other, asset: sdk.Asset.native(), amount: "1" }))), /only console transactions/);
+  assert.throws(() => kind(txOf(me, call(mine, "freeze", []), call(mine, "unfreeze", []))), /single operation/);
+  assert.throws(() => kind(txOf(me, sdk.Operation.bumpSequence({ bumpTo: "5" }))), /only console transactions/);
+  const sponsored = txOf(me, sdk.Operation.createAccount({ destination: guardian, startingBalance: "1", source: other }));
+  assert.throws(() => kind(sponsored), /transaction's source account/);
+  const bump = sdk.TransactionBuilder.buildFeeBumpTransaction(Keypair.random(), "200", txOf(me, call(mine, "grant", [])), sdk.Networks.TESTNET);
+  assert.throws(() => kind(bump), /fee-bump/);
+});
+
+test("buildGrant: the allowance's token must be one this console knows", () => {
+  const m = Keypair.random().publicKey();
+  assert.equal(buildGrant({ budget: "1", perCall: "1", merchants: [`${m}:1`], token: USDC_SAC }).token, USDC_SAC);
+  assert.throws(() => buildGrant({ budget: "1", perCall: "1", merchants: [`${m}:1`], token: StrKey.encodeContract(Buffer.alloc(32, 5)) }), /token/i);
+});
+
+test("console: account ids and links that carry the account", () => {
+  const id = StrKey.encodeContract(Buffer.alloc(32, 6));
+  assert.equal(lib.isAccountId(id), true);
+  assert.equal(lib.isAccountId(Keypair.random().publicKey()), false);
+  assert.equal(lib.isAccountId(`${id} `), false);
+  assert.equal(lib.withAccount("/api/state", id), `/api/state?account=${id}`);
+  assert.equal(lib.withAccount("/api/events?x=1", id), `/api/events?x=1&account=${id}`);
+  assert.equal(lib.withAccount("/api/state", ""), "/api/state");
+});
+
+test(".env lines: settings pasted with their comments still load", () => {
+  const account = StrKey.encodeContract(Buffer.alloc(32, 8));
+  const agent = Keypair.random().publicKey();
+  // The lines the Create page's last step shows (the secret is a placeholder here).
+  assert.deepEqual(parseEnvLine(`REVOKE_CONTRACT=${account}`), ["REVOKE_CONTRACT", account]);
+  assert.deepEqual(parseEnvLine(`AGENT_SECRET=S…   # the secret of ${agent}`), ["AGENT_SECRET", "S…"]);
+  assert.deepEqual(parseEnvLine(`TOKEN_CONTRACT=${USDC_SAC}   # USDC: only payingFetch() in code needs this`), ["TOKEN_CONTRACT", USDC_SAC]);
+  // The package README's block, and what setup writes.
+  assert.deepEqual(parseEnvLine("AGENT_SECRET=S…      # the agent's own key: it signs, it never holds money"), ["AGENT_SECRET", "S…"]);
+  assert.deepEqual(parseEnvLine(`TOKEN_SYMBOL=XLM`), ["TOKEN_SYMBOL", "XLM"]);
+  assert.equal(parseEnvLine("# Testnet only. Never commit."), null);
+  assert.equal(parseEnvLine(""), null);
+  // A "#" with no space before it is part of the value; spaces around the value go.
+  assert.deepEqual(parseEnvLine("RPC_URL=https://rpc.example/#main"), ["RPC_URL", "https://rpc.example/#main"]);
+  assert.deepEqual(parseEnvLine("  FACILITATOR_PORT = 4020  "), ["FACILITATOR_PORT", "4020"]);
+  assert.deepEqual(parseEnvLine("ESCROW_RELAY= # none"), ["ESCROW_RELAY", ""]);
+});
