@@ -101,8 +101,9 @@ belongs to.
 | Owner unfreezes (`stellar revoke unfreeze`) | [`5735ff98…`](https://stellar.expert/explorer/testnet/tx/5735ff982b592aa41a871cdcf43e3c8a2ac83e3d5f082e0c37f6fa55978ba647) |
 
 A later full `npm run demo` on the same deployment: x402 payments to A and B ([`363a3e20…`](https://stellar.expert/explorer/testnet/tx/363a3e20f0425a74c36495bd24072b16d6996b95d91a9d32e93ecdce90885554), [`19f43408…`](https://stellar.expert/explorer/testnet/tx/19f434080e907eec4b2a0f606837efab0164278825a6847e8d51901cdd89a051)); deal #4 opened and accepted ([`8586cfb1…`](https://stellar.expert/explorer/testnet/tx/8586cfb1e3dd7460acb06512517f7bdac1dbf6e88344613a3d9913b28feb2278), [`b863c699…`](https://stellar.expert/explorer/testnet/tx/b863c6993cbd618ed7998f0f6ccea2d237746a1a0f236a32022dd99ecdc9f8e3)); deal #5 opened and disputed ([`b4a19f5b…`](https://stellar.expert/explorer/testnet/tx/b4a19f5b67607e880a70066a58214560fcc63dcec18a15242b0def3da6a27817), [`220d0b1b…`](https://stellar.expert/explorer/testnet/tx/220d0b1bf8c5c4f2ae3be4fa4ac7f3ef05dfba076c8ec2ee48e555b84a8b3869)). Deal #5 was
-left disputed on 24 December 2026 for the judge step
-(`stellar revoke judge 5 refund`).
+refunded by the judge key on 25 December 2026
+(`stellar revoke judge 5 refund`, [`993c05d9…`](https://stellar.expert/explorer/testnet/tx/993c05d900159f3ddba14fc0de88c9e19233f17e8ca2b72474c380961a305cf2)): the
+1 XLM went back to the Revoke account.
 
 `stellar revoke` run from a clean copy of the repository with no `app/.env`,
 given only `REVOKE_CONTRACT` and `AGENT_SECRET` (this account's agent key) in
