@@ -33,7 +33,14 @@ try {
     await page.size(...VIEWS[view]);
     page.errors.length = 0;
     await page.go(base + path);
-    await until(`!/Loading…|Connecting/.test(document.body.innerText)`, 30000);
+    const ready = `!/Loading…|Connecting/.test(document.body.innerText)`;
+    if (!(await until(ready, 45000))) {
+      // Testnet RPC is sometimes slow for a while; one reload, said out loud.
+      console.log(`      ${view} ${path}: still loading after 45s (a slow testnet read); reloading once`);
+      page.errors.length = 0;
+      await page.go(base + path);
+      await until(ready, 45000);
+    }
     await sleep(800);
   }
 
