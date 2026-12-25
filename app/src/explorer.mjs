@@ -112,6 +112,7 @@ class Tracker {
     this.rolesCache = { at: 0 };
     this.balanceCache = { at: 0, list: [] };
     this.freezing = false;
+    this.synced = false; // true once a poll in this process has paged up to the latest ledger
   }
 
   save() {
@@ -128,6 +129,7 @@ class Tracker {
     if (!db.startLedger) db.startLedger = (this.isEnv && Number(process.env.START_LEDGER)) || (this.id === TRY_ACCOUNT && TRY_START_LEDGER) || Math.max(latest - 20_000, 1);
     const fresh = [];
     let retried = false;
+    let caught = false;
     // getEvents scans a window of ledgers per call (about 10,000 on testnet), so
     // keep paging until the cursor reaches the latest ledger.
     for (let page = 0; page < 30; page++) {
@@ -152,8 +154,12 @@ class Tracker {
       await this.ingest(res.events, fresh);
       const moved = res.cursor && res.cursor !== db.cursor;
       db.cursor = res.cursor || db.cursor;
-      if (!moved || (res.latestLedger && cursorLedger(db.cursor) >= res.latestLedger)) break;
+      if (!moved || (res.latestLedger && cursorLedger(db.cursor) >= res.latestLedger)) {
+        caught = true;
+        break;
+      }
     }
+    if (caught) this.synced = true;
     // Payments whose rail RPC could not tell yet: ask again, a few per poll.
     for (const s of db.events.filter((x) => x.kind === "spend" && !x.rail).slice(0, 5)) {
       const escrow = db.events.some((d) => d.kind === "deal" && d.tx === s.tx && d.data.action === "opened");
@@ -335,8 +341,9 @@ class Tracker {
       })),
     );
     // serverSigning: whether this console holds the owner key for this account (app/.env's account only).
+    // syncing: the history is still being read, so the counts can still grow.
     return {
-      contractId: this.id, symbol, frozen, owner: roles.owner, guardian: roles.guardian, escrow: roles.escrow,
+      contractId: this.id, symbol, frozen, syncing: !this.synced, owner: roles.owner, guardian: roles.guardian, escrow: roles.escrow,
       serverSigning: this.isEnv && Boolean(process.env.OWNER_SECRET), demo: this.isEnv, watcher: watcherKey, balances, agents,
     };
   }

@@ -358,7 +358,7 @@ function render(s, e) {
   const deals = dealsFrom(e.events);
   const open = deals.filter((d) => d.status === "Held" || d.status === "Disputed");
 
-  put("status", `<span class="dot ${s.frozen ? "bad" : "ok"}"></span><b class="${s.frozen ? "bad" : "ok"}">${s.frozen ? "Frozen" : "Active"}</b><span class="muted net">· Testnet</span>`);
+  put("status", `<span class="dot ${s.frozen ? "bad" : "ok"}"></span><b class="${s.frozen ? "bad" : "ok"}">${s.frozen ? "Frozen" : "Active"}</b><span class="muted net">· Testnet${s.syncing ? " · syncing history…" : ""}</span>`);
   document.querySelectorAll("[data-contract]").forEach((el) => {
     el.innerHTML = `<a class="mono" target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/contract/${esc(e.contractId)}">${short(e.contractId)} ↗</a>`;
   });
@@ -373,7 +373,7 @@ function render(s, e) {
     <div class="tile"><div class="k">Account</div><div class="v ${s.frozen ? "bad" : "ok"}">${s.frozen ? "Frozen" : "Active"}</div><div class="k">${s.frozen ? "no agent can pay" : "agents can pay"}${held(s)}</div></div>
     <div class="tile"><div class="k">Agents with an allowance</div><div class="v">${paying.length}</div><div class="k">${without || "none without one"}</div></div>
     <div class="tile"><div class="k">Spent today</div><div class="v">${tok(spentToday)}</div><div class="k">of ${tok(budgets)} ${symbol} in daily budgets</div></div>
-    <div class="tile"><div class="k">Payments indexed</div><div class="v">${spends.length}</div><div class="k">${spends.filter((x) => x.rail === "x402").length} x402 · ${spends.filter((x) => x.rail === "escrow").length} escrow</div></div>
+    <div class="tile"><div class="k">Payments indexed</div><div class="v">${spends.length}</div><div class="k">${s.syncing ? "syncing history, more to come…" : `${spends.filter((x) => x.rail === "x402").length} x402 · ${spends.filter((x) => x.rail === "escrow").length} escrow`}</div></div>
     <div class="tile"><div class="k">Locked in escrow</div><div class="v">${tok(open.reduce((t, d) => t + Number(d.amount), 0))}</div><div class="k">${open.filter((d) => d.status === "Held").length} held · ${open.filter((d) => d.status === "Disputed").length} disputed</div></div>
     <div class="tile"><div class="k">Alerts</div><div class="v ${e.alerts.length ? "warn" : ""}">${e.alerts.length}</div><div class="k">${e.alerts.filter((a) => a.freezeTx).length} auto-freezes</div></div>`);
 

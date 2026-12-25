@@ -23,7 +23,7 @@
       }
       const active = (s.agents || []).filter((a) => a.grant).length;
       const payments = e.events.filter((x) => x.kind === "spend").length;
-      live.innerHTML = `<span class="dot ${s.frozen ? "bad" : "ok"}"></span><b>Live on testnet</b> · shared test account <b class="${s.frozen ? "bad" : "ok"}">${s.frozen ? "frozen" : "active"}</b> · ${active} agent${active === 1 ? "" : "s"} with an allowance · ${payments} payments indexed · <a target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/contract/${esc(e.contractId)}">${short(e.contractId)} ↗</a>`;
+      live.innerHTML = `<span class="dot ${s.frozen ? "bad" : "ok"}"></span><b>Live on testnet</b> · shared test account <b class="${s.frozen ? "bad" : "ok"}">${s.frozen ? "frozen" : "active"}</b> · ${active} agent${active === 1 ? "" : "s"} with an allowance · ${payments} payments indexed${s.syncing ? " so far (syncing history…)" : ""} · <a target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/contract/${esc(e.contractId)}">${short(e.contractId)} ↗</a>`;
     } catch {
       live.innerHTML = `<span class="dot bad"></span>Console offline. Start it with <span class="mono">npm run explorer</span>`;
     }
