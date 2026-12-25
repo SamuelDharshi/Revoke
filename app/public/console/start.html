@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to use it · Revoke console</title>
+<meta name="description" content="How owners, agent developers and merchants use Revoke, and its command line.">
+<meta name="theme-color" content="#1b1f1e">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%231b1f1e'/%3E%3Crect x='5' y='5' width='22' height='22' rx='7' fill='none' stroke='%23bff488' stroke-width='3'/%3E%3Cpath d='M11 21 L21 11' stroke='%23bff488' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lexend:wght@300;400;500;600;700&amp;display=swap">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/console.js"></script>
+</head>
+<body class="app" data-page="start">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><symbol id="spark" viewBox="0 0 20 20"><path d="M10,0.5 Q11.3,8.7 19.5,10 Q11.3,11.3 10,19.5 Q8.7,11.3 0.5,10 Q8.7,8.7 10,0.5Z"/></symbol></svg>
+<a class="sr-only" href="#main">Skip to content</a>
+
+<header class="nav app-nav">
+  <div class="wrap">
+    <a class="logo" href="/" aria-label="Revoke home page">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="2.5" y="2.5" width="27" height="27" rx="9" fill="none" stroke="currentColor" stroke-width="3"/><path d="M10 22 L22 10" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+      <span>Revoke</span>
+    </a>
+    <nav aria-label="Console pages">
+      <ul class="nav-links">
+        <li><a href="/console/">Overview</a></li>
+        <li><a href="/console/agents.html">Agents</a></li>
+        <li><a href="/console/activity.html">Activity</a></li>
+        <li><a href="/console/start.html" aria-current="page">How to use it</a></li>
+      </ul>
+    </nav>
+    <div class="app-status" id="status" aria-live="polite"><span class="muted">Connecting…</span></div>
+    <div class="app-wallet" id="wallet"></div>
+  </div>
+</header>
+
+<main id="main" class="wrap app-main">
+  <div class="app-head">
+    <ul class="tags" aria-label="Owner console"><li class="s" aria-hidden="true"><svg><use href="#spark"/></svg></li><li>Owner</li><li>console</li></ul>
+    <h1 class="app-title">How to use it</h1>
+    <p class="app-sub">What the owner, the agent developer and the merchant each do, step by step.</p>
+    <p class="app-account" id="account-pick"></p>
+  </div>
+  <div class="console">
+<h3><svg aria-hidden="true"><use href="#spark"/></svg>Who does what</h3>
+    <div class="who">
+      <div class="card"><p class="role">Owner</p><p>The person or company whose money it is. Sets each agent's allowance, watches the spending and can stop it.</p></div>
+      <div class="card"><p class="role">Agent developer</p><p>Builds the AI agent. Swaps <code>fetch</code> for Revoke's paying version, and the agent can buy things by itself.</p></div>
+      <div class="card"><p class="role">Merchant</p><p>Sells an API. Keeps the official x402 middleware and a price, and gets paid by agents. Can also sell through escrow.</p></div>
+    </div>
+
+    <h3 id="owner"><svg aria-hidden="true"><use href="#spark"/></svg>As the owner</h3>
+    <ol class="do">
+      <li><b>Create and fund the account</b>, one of two ways. <b>With your wallet:</b> open <a href="/console/create.html">Create account</a>, connect Varial and follow the steps: test XLM, create the account, add money, turn on escrow, give your agent an allowance. You approve each transaction in the wallet; no Rust, Stellar CLI or key import is needed (the page runs on this local console). <b>For the full local demo:</b> run <code>npm run setup</code> once. It creates the keys, deploys the demo account on testnet, puts 100 XLM in it and gives the demo agent a first allowance. Either way the money stays in the account; the agent never holds it.</li>
+      <li><b>Sign in with your wallet.</b> Install <a target="_blank" rel="noopener" href="https://varialwallet.com/">Varial</a> (the Stellar Development Foundation's browser wallet, formerly Freighter), add the owner account to it, switch it to <b>Testnet</b> and press <b>Connect wallet</b> at the top of this page. Every grant, revoke, freeze and unfreeze then opens the wallet for you to approve, and the explorer only relays the signed transaction. An account you made on the Create page is already owned by your wallet. For the demo account, the owner is the key <code>npm run setup</code> created; import its secret from <span class="mono">app/.env</span> into the wallet yourself and never paste it anywhere else. Without a wallet connected, the local demo signs with that key itself, for the demo account only.</li>
+      <li><b>Give each agent an allowance</b> on the <a href="/console/agents.html">Agents</a> page: a daily budget, a cap per payment, a rate limit, the merchants it may pay and how long it lasts.</li>
+      <li><b>Watch it</b> on the <a href="/console/">Overview</a> and <a href="/console/activity.html">Activity</a> pages: every payment, today's spending against the budget, and alerts. A sudden burst of payments freezes the account by itself.</li>
+      <li><b>Stop it</b> with <b>Freeze all agents</b> on the Overview, or <b>Revoke</b> on the Agents page. The agent's next payment is refused.</li>
+      <li><b>Settle escrow deals</b> on the <a href="/console/activity.html#escrow">Activity</a> page. When the agent pays into escrow, the money waits there until the agent checks the answer. You can <b>Accept</b> a deal (pay the merchant now) or <b>Dispute</b> it before its deadline, and the judge set for the account decides. Disputed deals can still be accepted. For the demo account, also from the terminal: <code>stellar revoke deals</code>, <code>stellar revoke accept 4</code>, <code>stellar revoke dispute 4</code>.</li>
+      <li><b>Move money</b> in or out on the <a href="/console/">Overview</a> with your wallet (<b>Add money</b>, <b>Take out</b>; taking out asks the wallet twice: once to authorize the account, once for the transaction). For the demo account, also from the command line: <code>stellar revoke fund 10</code> or <code>stellar revoke withdraw 10</code>.</li>
+    </ol>
+
+    <h3 id="developer"><svg aria-hidden="true"><use href="#spark"/></svg>As an agent developer</h3>
+    <p class="sub">Use <code>payingFetch()</code> from <span class="mono">src/pay.mjs</span> wherever the agent calls a paid API.</p>
+    <div class="codebox"><pre><code id="code-pay">import { payingFetch } from &quot;./src/pay.mjs&quot;;
+
+// Reads REVOKE_CONTRACT (the account) and AGENT_SECRET (the agent&#x27;s key)
+// from the environment; in this repository, app/.env fills them for the demo.
+// It pays in XLM; for an allowance in USDC, set TOKEN_CONTRACT to its C… address.
+const pay = payingFetch();
+
+// The API answers 402 Payment Required with a price. The agent signs the
+// payment as a delegate, the account checks the allowance, and only then
+// does the money move.
+const res = await pay(&quot;https://weather.example/forecast&quot;);</code></pre><button type="button" class="copy" data-copy-from="code-pay">Copy</button></div>
+    <p class="sub">Made your account on the <a href="/console/create.html">Create</a> page? Its last step shows those two settings for your agent.</p>
+    <p class="sub">If the allowance does not allow a payment, the call fails with the reason, for example <i>Revoke refused the payment: 3 is over the 2 per-payment cap</i>, and nothing is sent to the chain. To try a payment from the terminal: <code>stellar revoke pay http://localhost:4021/weather</code>.</p>
+    <p class="sub">The same paid request is answered from memory for 10 minutes instead of being paid for again (the response has an <code>x-revoke-cached</code> header).</p>
+    <p class="sub"><b>When the data's quality matters</b>, buy through escrow with <code>escrowFetch()</code> from <span class="mono">src/escrow.mjs</span>. It works only with merchants that sell through escrow.</p>
+    <div class="codebox"><pre><code id="code-escrow">import { escrowFetch } from &quot;./src/escrow.mjs&quot;;
+
+// Pays into escrow under the same allowance, gets the answer, checks it
+// (status, JSON, required fields, at most 5 minutes old), then accepts or disputes.
+const r = await escrowFetch(&quot;http://localhost:4021/escrow/weather&quot;);
+// r.deal: the deal number, r.action: &quot;accept&quot; or &quot;dispute&quot;, r.reason: why it disputed
+// Pass { checkOptions: { required: [&quot;forecast&quot;] } }, or your own
+// { check: ({ status, text }) =&gt; reason or null }.</code></pre><button type="button" class="copy" data-copy-from="code-escrow">Copy</button></div>
+    <p class="sub">From the terminal: <code>stellar revoke pay --escrow http://localhost:4021/escrow/weather</code>.</p>
+
+    <h3 id="mcp"><svg aria-hidden="true"><use href="#spark"/></svg>In Claude, Cursor or another MCP client</h3>
+    <p class="sub">The Revoke MCP server (<span class="mono">src/mcp.mjs</span>) gives a model four tools: <code>revoke_status</code> (what it may still spend today), <code>revoke_pay</code> (pay an x402 price), <code>revoke_pay_escrow</code> (buy through escrow, check the answer, accept or dispute) and <code>revoke_deal</code> (look up a deal). It signs as the agent and the account's rules decide every payment, so a model that is confused or tricked cannot spend past the allowance.</p>
+    <div class="codebox"><pre><code id="code-mcp">{
+  &quot;mcpServers&quot;: {
+    &quot;revoke&quot;: {
+      &quot;command&quot;: &quot;node&quot;,
+      &quot;args&quot;: [&quot;/path/to/revoke/app/src/mcp.mjs&quot;],
+      &quot;env&quot;: {
+        &quot;REVOKE_CONTRACT&quot;: &quot;C…your Revoke account&quot;,
+        &quot;AGENT_SECRET&quot;: &quot;S…the agent&#x27;s secret, never the owner&#x27;s&quot;
+      }
+    }
+  }
+}</code></pre><button type="button" class="copy" data-copy-from="code-mcp">Copy</button></div>
+    <p class="sub">This is the server entry the MCP apps use: Claude Desktop (<span class="mono">claude_desktop_config.json</span>), Cursor (<span class="mono">.cursor/mcp.json</span>) or Claude Code (<span class="mono">.mcp.json</span>). Run <code>npm install</code> in <span class="mono">app/</span> first, and keep the agent's secret out of shared files. Optional: <code>REVOKE_MAX_PAYMENT</code>, the most it will pay at once (default 5 tokens).</p>
+    <p class="sub">Escrow purchases send the accept or dispute through this console, so keep <code>npm run explorer</code> running; the account must be one it tracks (made on its Create page, or opened in it once). Or set <code>ESCROW_RELAY</code>. Tested with the MCP SDK's own stdio client, the way these apps start a server; not yet tried inside Claude Desktop or Cursor.</p>
+
+    <h3 id="merchant"><svg aria-hidden="true"><use href="#spark"/></svg>As a merchant</h3>
+    <p class="sub">Nothing new to learn: the middleware is the official one, unchanged. The facilitator has to understand Revoke accounts; this repository's is in <span class="mono">src/facilitator.mjs</span>.</p>
+    <div class="codebox"><pre><code id="code-merchant">import { paymentMiddleware, x402ResourceServer } from &quot;@x402/express&quot;;
+import { ExactStellarScheme } from &quot;@x402/stellar/exact/server&quot;;
+import { makeFacilitator } from &quot;./src/facilitator.mjs&quot;;
+
+const facilitator = makeFacilitator(facilitatorKeypair); // understands Revoke accounts, pays the fees
+
+app.use(paymentMiddleware(
+  { &quot;GET /weather&quot;: { accepts: [{ scheme: &quot;exact&quot;, network: &quot;stellar:testnet&quot;, payTo: MERCHANT_ADDRESS,
+      price: { amount: &quot;5000000&quot;, asset: TOKEN_CONTRACT } }] } },  // 0.5 of the token
+  new x402ResourceServer(facilitator).register(&quot;stellar:testnet&quot;, new ExactStellarScheme()),
+));</code></pre><button type="button" class="copy" data-copy-from="code-merchant">Copy</button></div>
+    <p class="sub"><b>Or use the facilitator as a service.</b> <code>npm run facilitator</code> runs it on its own, at <span class="mono">http://127.0.0.1:4020</span>, with the standard x402 facilitator API (<span class="mono">/supported</span>, <span class="mono">/verify</span>, <span class="mono">/settle</span>). A merchant then passes <code>new HTTPFacilitatorClient({ url })</code> from <span class="mono">@x402/core/server</span> to <code>x402ResourceServer</code> instead; this repository's merchants do that when <code>FACILITATOR_URL</code> is set. It pays the network fees, so it listens only on this machine unless <code>FACILITATOR_HOST</code> says otherwise.</p>
+    <p class="sub"><b>To sell through escrow</b>, put <code>escrowSeller()</code> in front of the route and list the judges you accept. Each payment is held until the agent accepts. If it disputes, one of your judges decides. If it says nothing, your server claims the money when the window ends. Deals that look wrong are refunded at once.</p>
+    <div class="codebox"><pre><code id="code-escrow-sell">import { escrowSeller } from &quot;./src/escrow.mjs&quot;;
+
+app.get(&quot;/escrow/weather&quot;,
+  escrowSeller({ seller: merchantKeypair, facilitator: facilitatorKeypair,
+                 price: 5_000_000n, judges: [JUDGE_ADDRESS] }),   // 0.5 of the token
+  (req, res) =&gt; res.json({ forecast: &quot;…&quot;, servedAt: new Date().toISOString() }));</code></pre><button type="button" class="copy" data-copy-from="code-escrow-sell">Copy</button></div>
+
+    <h3 id="cli"><svg aria-hidden="true"><use href="#spark"/></svg>Command line</h3>
+    <p class="sub">Run <code>npm link</code> once in <span class="mono">app/</span> and the Stellar CLI picks up <code>stellar revoke</code>. Without it, use <code>npm run revoke -- status</code> and so on.</p>
+    <div class="codebox"><pre><code id="code-cli">stellar revoke status                      Grant, today&#x27;s spend and freeze state
+stellar revoke pay &lt;url&gt;                   Agent checkout: pay an x402 endpoint from the Revoke account
+stellar revoke grant --budget &lt;n&gt; --per-call &lt;n&gt; --merchant &lt;G…:cap&gt; [--merchant …]
+                     [--days &lt;n&gt;] [--max-calls &lt;n&gt; --window &lt;secs&gt;] [--agent &lt;G…&gt;]
+                                           Owner: give an agent a new allowance (amounts in tokens)
+stellar revoke revoke                      Owner: remove the agent&#x27;s allowance now
+stellar revoke fund &lt;amount&gt;               Owner: move tokens from the owner key into the account
+stellar revoke withdraw &lt;amount&gt; [--to G…] Owner: take tokens out of the account (default: to the owner)
+stellar revoke guardian &lt;G…&gt;               Owner: set the key that may freeze (but never spend)
+stellar revoke freeze                      Owner: stop all agent spending
+stellar revoke unfreeze                    Owner: lift a freeze
+stellar revoke pay --escrow &lt;url&gt;          Agent: buy through escrow, check the data, then accept or dispute
+stellar revoke deals                       This account&#x27;s escrow deals and their state
+stellar revoke accept &lt;id&gt;                 Owner: pay the merchant now
+stellar revoke dispute &lt;id&gt;                Owner: lock the deal for the judge (before its deadline)
+stellar revoke claim &lt;id&gt;                  Anyone: release an undisputed deal to the merchant after its deadline
+stellar revoke judge &lt;id&gt; refund|pay       Judge (JUDGE_SECRET): decide a disputed deal</code></pre><button type="button" class="copy" data-copy-from="code-cli">Copy</button></div>
+
+    <h3 id="missing"><svg aria-hidden="true"><use href="#spark"/></svg>Not built yet</h3>
+    <ul class="do">
+      <li><b>A hosted console.</b> The Create page needs no Rust or Stellar CLI, but it runs on this local console, so Node is still needed.</li>
+      <li><b>A hosted facilitator.</b> <code>npm run facilitator</code> runs one as a service on your machine; nobody hosts a public one yet.</li>
+      <li><b>An npm release.</b> <code>npm pack</code> builds the package (<code>payingFetch</code>, <code>escrowFetch</code>, the MCP server, the CLI); it is not published.</li>
+      <li><b>Other wallets and passkeys.</b> The console signs with Varial only (a Ledger only through Varial, untested). xBull, LOBSTR and the rest through Stellar Wallets Kit, and passkey sign-in (a new account contract with WebAuthn checks), are not built.</li>
+      <li><b>Taking money out with a real Varial wallet.</b> It asks the wallet to sign a new kind of Protocol 27 authorization. Our tests signed it with a stand-in wallet, not with Varial, and an account made on the Create page has no command-line fallback for it.</li>
+      <li><b>MPP payments and the Noir proof.</b></li>
+      <li><b>Mainnet and a security audit.</b> Everything runs on testnet.</li>
+    </ul>
+  </div>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<footer class="wrap app-foot">
+  <span>Stellar testnet. With <b>Connect wallet</b>, the owner signs each action in their Varial wallet. Without a wallet, this local demo signs them with the owner key in <span class="mono">app/.env</span>, for the demo account only.</span>
+  <span>Account <span data-contract>…</span> · <a href="/">Back to the site</a></span>
+</footer>
+</body>
+</html>

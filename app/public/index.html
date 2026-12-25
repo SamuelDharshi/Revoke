@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Revoke: an allowance for your AI agent</title>
+<meta name="description" content="Revoke is a Stellar smart account that gives an AI agent a spending allowance: capped per day, per payment and per merchant, paid over x402, and revocable in one transaction.">
+<meta name="theme-color" content="#1b1f1e">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%231b1f1e'/%3E%3Crect x='5' y='5' width='22' height='22' rx='7' fill='none' stroke='%23bff488' stroke-width='3'/%3E%3Cpath d='M11 21 L21 11' stroke='%23bff488' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lexend:wght@300;400;500;600;700&amp;display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+<symbol id="zip" viewBox="0 0 1440 160" preserveAspectRatio="xMidYMid slice">
+<rect class="zt" x="0" y="0" width="1440" height="80"/>
+<rect class="zb" x="0" y="80" width="1440" height="80"/>
+<circle class="zb" cx="40" cy="80" r="40"/>
+<circle class="zt" cx="120" cy="80" r="40"/>
+<rect class="zb" x="160" y="40" width="240" height="80" rx="40"/>
+<circle class="zt" cx="440" cy="80" r="40"/>
+<circle class="zb" cx="520" cy="80" r="40"/>
+<circle class="zt" cx="600" cy="80" r="40"/>
+<rect class="zb" x="640" y="40" width="160" height="80" rx="40"/>
+<circle class="zt" cx="840" cy="80" r="40"/>
+<path class="zb" d="M840,22 Q846.2,67.8 892,74 Q846.2,80.2 840,126 Q833.8,80.2 788,74 Q833.8,67.8 840,22Z"/>
+<circle class="zt" cx="920" cy="80" r="40"/>
+<circle class="zb" cx="1000" cy="80" r="40"/>
+<circle class="zt" cx="1080" cy="80" r="40"/>
+<rect class="zb" x="1120" y="40" width="240" height="80" rx="40"/>
+<circle class="zt" cx="1400" cy="80" r="40"/>
+<circle class="zb" cx="1480" cy="80" r="40"/>
+<circle class="zt" cx="1560" cy="80" r="40"/>
+</symbol>
+<symbol id="plat" viewBox="0 0 200 160">
+<polygon class="pl" points="28,104 100,140 100,156 28,120"/>
+<polygon class="pr" points="100,140 172,104 172,120 100,156"/>
+<polygon class="pt" points="100,68 172,104 100,140 28,104"/>
+<polygon class="pi" points="100,76.6 154.7,104 100,131.4 45.3,104"/>
+<line class="pv" x1="40" y1="116" x2="40" y2="122"/>
+</symbol>
+<symbol id="i-vault" viewBox="0 0 200 160"><polygon points="66,70 100,87 100,121 66,104" fill="#aae273" stroke="#1b1f1e" stroke-opacity="0.95" stroke-width="1.6" stroke-linejoin="round"/><polygon points="100,87 134,70 134,104 100,121" fill="#8fc65a" stroke="#1b1f1e" stroke-opacity="0.95" stroke-width="1.6" stroke-linejoin="round"/><polygon points="100,53 134,70 100,87 66,70" fill="#bff488" stroke="#1b1f1e" stroke-opacity="0.95" stroke-width="1.6" stroke-linejoin="round"/><circle cx="117" cy="91" r="3.8" fill="#1b1f1e"/><path d="M114.4,93.5 h5.2 l-1,9.5 h-3.2 z" fill="#1b1f1e"/><path d="M100,62.5 Q101.2,68.8 107.5,70 Q101.2,71.2 100,77.5 Q98.8,71.2 92.5,70 Q98.8,68.8 100,62.5Z" fill="#1b1f1e" opacity="0.85"/></symbol>
+<symbol id="i-coins" viewBox="0 0 200 160"><g class="ic"><ellipse cx="100" cy="86" rx="28" ry="12"/><path d="M72,86 v-10 M128,86 v-10"/><ellipse cx="100" cy="76" rx="28" ry="12"/><path d="M72,76 v-10 M128,76 v-10"/><ellipse cx="100" cy="66" rx="28" ry="12"/><path d="M72,66 v-10 M128,66 v-10"/><ellipse class="ic-fill" cx="100" cy="56" rx="28" ry="12"/><path d="M92,56 h16"/></g></symbol>
+<symbol id="i-gauge" viewBox="0 0 200 160"><g class="ic"><path d="M64,84 A36,36 0 0 1 136,84"/><path d="M70,84 h-6 M136,84 h-6 M100,48 v6 M74.5,58.5 l4,4 M125.5,58.5 l-4,4"/><path class="ic-accent" d="M100,84 L122,62"/><circle class="ic-fill" cx="100" cy="84" r="5"/></g></symbol>
+<symbol id="i-list" viewBox="0 0 200 160"><g class="ic"><rect class="ic-fill" x="72" y="30" width="56" height="62" rx="6"/><path d="M82,46 l4,4 l7,-8 M100,46 h18 M82,62 l4,4 l7,-8 M100,62 h18 M84,78 l8,8 M92,78 l-8,8 M100,82 h18"/></g></symbol>
+<symbol id="i-watch" viewBox="0 0 200 160"><g class="ic"><circle class="ic-fill" cx="100" cy="66" r="28"/><path d="M100,66 v-16 M100,66 l11,8 M94,32 h12 M100,32 v6 M122,42 l5,-5"/></g></symbol>
+<symbol id="i-snow" viewBox="0 0 200 160"><g class="ic"><path d="M100,32 v68 M70.6,49 l58.8,34 M70.6,83 l58.8,-34 M92,38 l8,8 l8,-8 M92,94 l8,-8 l8,8 M74,58 l11,2 l-3,-11 M126,74 l-11,-2 l3,11 M74,74 l11,-2 l-3,11 M126,58 l-11,2 l3,-11"/></g></symbol>
+<symbol id="i-keyx" viewBox="0 0 200 160"><g class="ic"><circle class="ic-fill" cx="80" cy="66" r="14"/><path d="M94,66 h40 M122,66 v10 M131,66 v8"/><path class="ic-accent" d="M70,96 L132,36"/></g></symbol>
+<symbol id="i-zipper" viewBox="0 0 200 160"><g class="ic"><path d="M88,26 V72 M112,26 V72"/><path d="M88,32 h14 M98,38 h14 M88,44 h14 M98,50 h14 M88,56 h14 M98,62 h14 M88,68 h14"/><path class="ic-fill" d="M86,70 h28 l-5,15 h-18 z"/><rect class="ic-fill" x="95" y="85" width="10" height="13" rx="3"/><path d="M92,85 L78,104 M108,85 L122,104"/></g></symbol>
+<symbol id="i-x402" viewBox="0 0 200 160"><g class="ic"><rect class="ic-fill" x="62" y="44" width="76" height="40" rx="20"/><text x="100" y="71" text-anchor="middle" font-size="20" font-weight="700" class="ic-text">402</text></g></symbol>
+<symbol id="i-assets" viewBox="0 0 200 160"><g class="ic"><circle cx="118" cy="60" r="22"/><circle class="ic-fill" cx="86" cy="72" r="22"/><text x="86" y="79.5" text-anchor="middle" font-size="21" font-weight="700" class="ic-text">$</text></g></symbol>
+<symbol id="i-log" viewBox="0 0 200 160"><g class="ic"><rect class="ic-fill" x="68" y="30" width="64" height="66" rx="8"/><circle cx="82" cy="46" r="3"/><circle cx="82" cy="62" r="3"/><circle cx="82" cy="78" r="3"/><path d="M92,46 h28 M92,62 h22 M92,78 h28"/></g></symbol>
+<symbol id="spark" viewBox="0 0 20 20"><path d="M10,0.5 Q11.3,8.7 19.5,10 Q11.3,11.3 10,19.5 Q8.7,11.3 0.5,10 Q8.7,8.7 10,0.5Z"/></symbol>
+</svg>
+<a class="sr-only" href="#what">Skip to content</a>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="logo" href="#top" aria-label="Revoke, back to top">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="2.5" y="2.5" width="27" height="27" rx="9" fill="none" stroke="currentColor" stroke-width="3"/><path d="M10 22 L22 10" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+      <span>Revoke</span>
+    </a>
+    <nav aria-label="Sections">
+      <ul class="nav-links">
+        <li><a href="#what">What it is</a></li>
+        <li><a href="#policies">Policies</a></li>
+        <li><a href="#escrow">Escrow</a></li>
+        <li><a href="#who">Who it's for</a></li>
+        <li><a href="#how">How it works</a></li>
+        <li><a href="#evidence">Evidence</a></li>
+        <li><a href="#run">Run it</a></li>
+      </ul>
+    </nav>
+    <a class="btn btn-line" href="/console/">Open the console</a>
+  </div>
+</header>
+
+<main id="top">
+
+<section class="hero">
+  <div class="hero-top">
+    <div class="wrap">
+      <h1><span class="hl">AI agents can pay now.</span>You set the limits.<br>You take it back.</h1>
+      <p class="sub">Spending control on Stellar for <b id="rotate">AI agents</b></p>
+      <div class="btn-row">
+        <a class="btn btn-lime" href="/console/">Open the console</a>
+        <a class="btn btn-line" href="/console/create.html">Create your account</a>
+      </div>
+      <ul class="chips" aria-label="Built on">
+        <li><svg aria-hidden="true"><use href="#spark"/></svg>Stellar testnet</li>
+        <li><svg aria-hidden="true"><use href="#spark"/></svg>Soroban</li>
+        <li><svg aria-hidden="true"><use href="#spark"/></svg>Protocol 27 delegated auth</li>
+        <li><svg aria-hidden="true"><use href="#spark"/></svg>x402</li>
+      </ul>
+      <div class="live" id="live" aria-live="polite"><span class="muted">Connecting to Stellar testnet…</span></div>
+    </div>
+  </div>
+  <div class="hero-art-wrap">
+    <div class="wrap">
+<svg class="hero-art" viewBox="0 0 1160 632" role="img" aria-labelledby="hero-art-title">
+<title id="hero-art-title">The owner grants an allowance to the Revoke account. The AI agent signs payments as a delegate; the account pays merchants A and B and refuses merchant C, which is not on the list.</title>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round">
+<polyline points="230,190 265,172.5 580,330" stroke="#f6caa3" stroke-width="2"/>
+<polyline points="230,470 265,487.5 580,330" stroke="#bff488" stroke-width="2" stroke-dasharray="7 7"/>
+<polyline points="580,330 940,150" stroke="#bff488" stroke-width="2"/>
+<polyline points="580,330 1010,330" stroke="#bff488" stroke-width="2"/>
+<polyline points="580,330 940,510" stroke="#ff8f7d" stroke-width="2" stroke-dasharray="4 8"/>
+</g>
+<polygon points="257,170.5 265,174.5 265,182.5 257,178.5" fill="#d9a983" stroke="#1b1f1e" stroke-opacity="0.6" stroke-width="1" stroke-linejoin="round"/><polygon points="265,174.5 273,170.5 273,178.5 265,182.5" fill="#c99670" stroke="#1b1f1e" stroke-opacity="0.6" stroke-width="1" stroke-linejoin="round"/><polygon points="265,166.5 273,170.5 265,174.5 257,170.5" fill="#f6caa3" stroke="#1b1f1e" stroke-opacity="0.6" stroke-width="1" stroke-linejoin="round"/>
+<polygon points="257,485.5 265,489.5 265,497.5 257,493.5" fill="#d9a983" stroke="#1b1f1e" stroke-opacity="0.6" stroke-width="1" stroke-linejoin="round"/><polygon points="265,489.5 273,485.5 273,493.5 265,497.5" fill="#c99670" stroke="#1b1f1e" stroke-opacity="0.6" stroke-width="1" stroke-linejoin="round"/><polygon points="265,481.5 273,485.5 265,489.5 257,485.5" fill="#f6caa3" stroke="#1b1f1e" stroke-opacity="0.6" stroke-width="1" stroke-linejoin="round"/>
+<polygon points="782,223 790,227 790,235 782,231" fill="#d9a983" stroke="#1b1f1e" stroke-opacity="0.6" stroke-width="1" stroke-linejoin="round"/><polygon points="790,227 798,223 798,231 790,235" fill="#c99670" stroke="#1b1f1e" stroke-opacity="0.6" stroke-width="1" stroke-linejoin="round"/><polygon points="790,219 798,223 790,227 782,223" fill="#f6caa3" stroke="#1b1f1e" stroke-opacity="0.6" stroke-width="1" stroke-linejoin="round"/>
+<polygon points="812,328 820,332 820,340 812,336" fill="#d9a983" stroke="#1b1f1e" stroke-opacity="0.6" stroke-width="1" stroke-linejoin="round"/><polygon points="820,332 828,328 828,336 820,340" fill="#c99670" stroke="#1b1f1e" stroke-opacity="0.6" stroke-width="1" stroke-linejoin="round"/><polygon points="820,324 828,328 820,332 812,328" fill="#f6caa3" stroke="#1b1f1e" stroke-opacity="0.6" stroke-width="1" stroke-linejoin="round"/>
+<polygon points="852,150 940,194 940,214 852,170" fill="#222423" stroke="#bff488" stroke-opacity="0.55" stroke-width="1.4" stroke-linejoin="round"/><polygon points="940,194 1028,150 1028,170 940,214" fill="#1b1f1e" stroke="#bff488" stroke-opacity="0.55" stroke-width="1.4" stroke-linejoin="round"/><polygon points="940,106 1028,150 940,194 852,150" fill="#2a2d2b" stroke="#bff488" stroke-opacity="0.55" stroke-width="1.4" stroke-linejoin="round"/><polygon points="940,115.7 1008.6,150 940,184.3 871.4,150" fill="none" stroke="#bff488" stroke-opacity="0.22" stroke-width="1.2"/><line x1="866" y1="164" x2="866" y2="173" stroke="#bff488" stroke-opacity="0.35" stroke-width="3"/>
+<polygon points="130,190 230,240 230,262 130,212" fill="#222423" stroke="#bff488" stroke-opacity="0.55" stroke-width="1.4" stroke-linejoin="round"/><polygon points="230,240 330,190 330,212 230,262" fill="#1b1f1e" stroke="#bff488" stroke-opacity="0.55" stroke-width="1.4" stroke-linejoin="round"/><polygon points="230,140 330,190 230,240 130,190" fill="#2a2d2b" stroke="#bff488" stroke-opacity="0.55" stroke-width="1.4" stroke-linejoin="round"/><polygon points="230,151 308,190 230,229 152,190" fill="none" stroke="#bff488" stroke-opacity="0.22" stroke-width="1.2"/><line x1="144" y1="204" x2="144" y2="215" stroke="#bff488" stroke-opacity="0.35" stroke-width="3"/>
+<polygon points="410,330 580,415 580,443 410,358" fill="#222423" stroke="#bff488" stroke-opacity="0.55" stroke-width="1.4" stroke-linejoin="round"/><polygon points="580,415 750,330 750,358 580,443" fill="#1b1f1e" stroke="#bff488" stroke-opacity="0.55" stroke-width="1.4" stroke-linejoin="round"/><polygon points="580,245 750,330 580,415 410,330" fill="#2a2d2b" stroke="#bff488" stroke-opacity="0.55" stroke-width="1.4" stroke-linejoin="round"/><polygon points="580,263.7 712.6,330 580,396.3 447.4,330" fill="none" stroke="#bff488" stroke-opacity="0.22" stroke-width="1.2"/><line x1="424" y1="344" x2="424" y2="361" stroke="#bff488" stroke-opacity="0.35" stroke-width="3"/>
+<polygon points="922,330 1010,374 1010,394 922,350" fill="#222423" stroke="#bff488" stroke-opacity="0.55" stroke-width="1.4" stroke-linejoin="round"/><polygon points="1010,374 1098,330 1098,350 1010,394" fill="#1b1f1e" stroke="#bff488" stroke-opacity="0.55" stroke-width="1.4" stroke-linejoin="round"/><polygon points="1010,286 1098,330 1010,374 922,330" fill="#2a2d2b" stroke="#bff488" stroke-opacity="0.55" stroke-width="1.4" stroke-linejoin="round"/><polygon points="1010,295.7 1078.6,330 1010,364.3 941.4,330" fill="none" stroke="#bff488" stroke-opacity="0.22" stroke-width="1.2"/><line x1="936" y1="344" x2="936" y2="353" stroke="#bff488" stroke-opacity="0.35" stroke-width="3"/>
+<polygon points="130,470 230,520 230,542 130,492" fill="#222423" stroke="#bff488" stroke-opacity="0.55" stroke-width="1.4" stroke-linejoin="round"/><polygon points="230,520 330,470 330,492 230,542" fill="#1b1f1e" stroke="#bff488" stroke-opacity="0.55" stroke-width="1.4" stroke-linejoin="round"/><polygon points="230,420 330,470 230,520 130,470" fill="#2a2d2b" stroke="#bff488" stroke-opacity="0.55" stroke-width="1.4" stroke-linejoin="round"/><polygon points="230,431 308,470 230,509 152,470" fill="none" stroke="#bff488" stroke-opacity="0.22" stroke-width="1.2"/><line x1="144" y1="484" x2="144" y2="495" stroke="#bff488" stroke-opacity="0.35" stroke-width="3"/>
+<polygon points="852,510 940,554 940,574 852,530" fill="#222423" stroke="#bff488" stroke-opacity="0.55" stroke-width="1.4" stroke-linejoin="round"/><polygon points="940,554 1028,510 1028,530 940,574" fill="#1b1f1e" stroke="#bff488" stroke-opacity="0.55" stroke-width="1.4" stroke-linejoin="round"/><polygon points="940,466 1028,510 940,554 852,510" fill="#2a2d2b" stroke="#bff488" stroke-opacity="0.55" stroke-width="1.4" stroke-linejoin="round"/><polygon points="940,475.7 1008.6,510 940,544.3 871.4,510" fill="none" stroke="#bff488" stroke-opacity="0.22" stroke-width="1.2"/><line x1="866" y1="524" x2="866" y2="533" stroke="#bff488" stroke-opacity="0.35" stroke-width="3"/>
+<polygon points="522,272 580,301 580,359 522,330" fill="#aae273" stroke="#1b1f1e" stroke-opacity="0.9" stroke-width="1.6" stroke-linejoin="round"/><polygon points="580,301 638,272 638,330 580,359" fill="#8fc65a" stroke="#1b1f1e" stroke-opacity="0.9" stroke-width="1.6" stroke-linejoin="round"/><polygon points="580,243 638,272 580,301 522,272" fill="#bff488" stroke="#1b1f1e" stroke-opacity="0.9" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="609" cy="300" r="7" fill="#1b1f1e"/><path d="M605,304 L613,304 L611,320 L607,320 Z" fill="#1b1f1e"/>
+<path d="M551,232 Q552.4,239.6 560,241 Q552.4,242.4 551,250 Q549.6,242.4 542,241 Q549.6,239.6 551,232Z" fill="#1b1f1e" opacity="0.85"/>
+<g transform="translate(205,150) rotate(-28)" fill="none" stroke="#f6caa3" stroke-width="4" stroke-linecap="round"><circle cx="0" cy="0" r="15"/><line x1="15" y1="0" x2="64" y2="0"/><line x1="50" y1="0" x2="50" y2="11"/><line x1="60" y1="0" x2="60" y2="9"/></g>
+<polygon points="190,458 230,478 230,490 190,470" fill="#222423" stroke="#bff488" stroke-opacity="0.9" stroke-width="1.5" stroke-linejoin="round"/><polygon points="230,478 270,458 270,470 230,490" fill="#1b1f1e" stroke="#bff488" stroke-opacity="0.9" stroke-width="1.5" stroke-linejoin="round"/><polygon points="230,438 270,458 230,478 190,458" fill="#2f3130" stroke="#bff488" stroke-opacity="0.9" stroke-width="1.5" stroke-linejoin="round"/>
+<line x1="198" y1="474" x2="192" y2="477" stroke="#bff488" stroke-width="2" stroke-linecap="round" opacity="0.8"/>
+<line x1="238" y1="486" x2="244" y2="489" stroke="#bff488" stroke-width="2" stroke-linecap="round" opacity="0.8"/>
+<line x1="206" y1="478" x2="200" y2="481" stroke="#bff488" stroke-width="2" stroke-linecap="round" opacity="0.8"/>
+<line x1="246" y1="482" x2="252" y2="485" stroke="#bff488" stroke-width="2" stroke-linecap="round" opacity="0.8"/>
+<line x1="214" y1="482" x2="208" y2="485" stroke="#bff488" stroke-width="2" stroke-linecap="round" opacity="0.8"/>
+<line x1="254" y1="478" x2="260" y2="481" stroke="#bff488" stroke-width="2" stroke-linecap="round" opacity="0.8"/>
+<line x1="222" y1="486" x2="216" y2="489" stroke="#bff488" stroke-width="2" stroke-linecap="round" opacity="0.8"/>
+<line x1="262" y1="474" x2="268" y2="477" stroke="#bff488" stroke-width="2" stroke-linecap="round" opacity="0.8"/>
+<path d="M230,441 Q232.1,451.9 243,454 Q232.1,456.1 230,467 Q227.9,456.1 217,454 Q227.9,451.9 230,441Z" fill="#bff488"/>
+<polygon points="910,120 940,135 940,165 910,150" fill="#222423" stroke="#bff488" stroke-opacity="0.9" stroke-width="1.5" stroke-linejoin="round"/><polygon points="940,135 970,120 970,150 940,165" fill="#1b1f1e" stroke="#bff488" stroke-opacity="0.9" stroke-width="1.5" stroke-linejoin="round"/><polygon points="940,105 970,120 940,135 910,120" fill="#2f3130" stroke="#bff488" stroke-opacity="0.9" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="946" y="124" width="12" height="14" fill="none" stroke="#bff488" stroke-width="1.5" transform="skewY(-26.6)" transform-origin="952 131"/>
+<circle cx="974" cy="86" r="14" fill="#bff488"/><path d="M968,86 l4,4.5 l8,-9" fill="none" stroke="#1b1f1e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="980,300 1010,315 1010,345 980,330" fill="#222423" stroke="#bff488" stroke-opacity="0.9" stroke-width="1.5" stroke-linejoin="round"/><polygon points="1010,315 1040,300 1040,330 1010,345" fill="#1b1f1e" stroke="#bff488" stroke-opacity="0.9" stroke-width="1.5" stroke-linejoin="round"/><polygon points="1010,285 1040,300 1010,315 980,300" fill="#2f3130" stroke="#bff488" stroke-opacity="0.9" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="1016" y="304" width="12" height="14" fill="none" stroke="#bff488" stroke-width="1.5" transform="skewY(-26.6)" transform-origin="1022 311"/>
+<circle cx="1044" cy="266" r="14" fill="#bff488"/><path d="M1038,266 l4,4.5 l8,-9" fill="none" stroke="#1b1f1e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="910,480 940,495 940,525 910,510" fill="#222423" stroke="#ff8f7d" stroke-opacity="0.9" stroke-width="1.5" stroke-linejoin="round"/><polygon points="940,495 970,480 970,510 940,525" fill="#1b1f1e" stroke="#ff8f7d" stroke-opacity="0.9" stroke-width="1.5" stroke-linejoin="round"/><polygon points="940,465 970,480 940,495 910,480" fill="#2f3130" stroke="#ff8f7d" stroke-opacity="0.9" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="946" y="484" width="12" height="14" fill="none" stroke="#ff8f7d" stroke-width="1.5" transform="skewY(-26.6)" transform-origin="952 491"/>
+<circle cx="906" cy="446" r="14" fill="#ff8f7d"/><path d="M901,441 l10,10 M911,441 l-10,10" stroke="#1b1f1e" stroke-width="2.6" stroke-linecap="round"/>
+<text x="230" y="288" fill="#8e918a" font-size="13" letter-spacing="2.4" text-anchor="middle" font-weight="500">OWNER</text>
+<text x="230" y="307" fill="#f6caa3" font-size="13" letter-spacing="2.4" text-anchor="middle" font-weight="500">GRANT · FREEZE · REVOKE</text>
+<text x="230" y="568" fill="#8e918a" font-size="13" letter-spacing="2.4" text-anchor="middle" font-weight="500">AI AGENT</text>
+<text x="230" y="587" fill="#bff488" font-size="13" letter-spacing="2.4" text-anchor="middle" font-weight="500">SIGNS AS A DELEGATE</text>
+<text x="580" y="470" fill="#bff488" font-size="13" letter-spacing="2.4" text-anchor="middle" font-weight="500">REVOKE SMART ACCOUNT</text>
+<text x="580" y="489" fill="#8e918a" font-size="13" letter-spacing="2.4" text-anchor="middle" font-weight="500">CHECKS EVERY PAYMENT</text>
+<text x="940" y="240" fill="#8e918a" font-size="13" letter-spacing="2.4" text-anchor="middle" font-weight="500">MERCHANT A</text>
+<text x="940" y="259" fill="#bff488" font-size="13" letter-spacing="2.4" text-anchor="middle" font-weight="500">PAID</text>
+<text x="1010" y="420" fill="#8e918a" font-size="13" letter-spacing="2.4" text-anchor="middle" font-weight="500">MERCHANT B</text>
+<text x="1010" y="439" fill="#bff488" font-size="13" letter-spacing="2.4" text-anchor="middle" font-weight="500">PAID</text>
+<text x="940" y="600" fill="#8e918a" font-size="13" letter-spacing="2.4" text-anchor="middle" font-weight="500">MERCHANT C</text>
+<text x="940" y="619" fill="#ff8f7d" font-size="13" letter-spacing="2.4" text-anchor="middle" font-weight="500">NOT LISTED · REFUSED</text>
+</svg>
+    </div>
+  </div>
+</section>
+
+<section class="sec sec-ink" id="what">
+  <div class="wrap">
+    <div class="split">
+      <div>
+        <ul class="tags" aria-label="What is Revoke"><li class="s" aria-hidden="true"><svg><use href="#spark"/></svg></li><li>What</li><li>is</li><li>Revoke</li></ul>
+        <h2>What is Revoke?</h2>
+        <div style="height:34px"></div>
+        <p class="lead">The agent never holds the money. It signs as a delegate, and the account decides.</p>
+        <p>Revoke is a Soroban smart account on Stellar. The owner keeps the funds and gives an AI agent an allowance: a daily budget, a cap per payment, a rate limit, a list of merchants with a cap each, one token and an expiry date.</p>
+        <p>It is built on Protocol 27 “Zipper” delegated authentication. Every payment the agent signs goes through the account's own <code>__check_auth</code>, which checks it against the allowance before any money moves.</p>
+      </div>
+      <svg class="ill-lg" viewBox="0 0 200 160" aria-hidden="true"><use href="#plat"/><use href="#i-vault"/></svg>
+    </div>
+
+    <div class="compare">
+      <article>
+        <h3>Hand over a wallet</h3>
+        <span class="pill-tag">Fast · unsafe</span>
+        <ul><li>The agent holds the keys and the funds.</li><li>A bug or a bad prompt can drain it.</li><li>No per-merchant limits, no emergency stop.</li></ul>
+      </article>
+      <article>
+        <h3>Approve every payment</h3>
+        <span class="pill-tag">Safe · slow</span>
+        <ul><li>A person signs each purchase.</li><li>The agent stalls while you are away.</li><li>Fine for a few payments a day, no more.</li></ul>
+      </article>
+      <article class="best">
+        <h3>Revoke</h3>
+        <span class="pill-tag">Fast · safe · revocable</span>
+        <ul><li>The account checks every payment against the allowance.</li><li>Freeze or revoke in one transaction.</li><li>Every payment and policy change is on-chain.</li></ul>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="sec sec-ink statement-sec">
+  <div class="wrap">
+    <p class="statement">Let your agent pay <span class="hl">approved merchants over x402</span>, within <span class="hl">limits it cannot change</span>, and take it back in <span class="hl">one transaction.</span><a class="btn btn-white" href="/console/">Open the console</a></p>
+  </div>
+</section>
+<svg class="band" style="--t:var(--ink);--b:var(--lime)" aria-hidden="true"><use href="#zip"/></svg>
+
+<section class="sec sec-lime" id="policies">
+  <div class="wrap">
+    <div class="sec-head">
+      <div>
+        <ul class="tags" aria-label="The rules live in the account"><li class="s" aria-hidden="true"><svg><use href="#spark"/></svg></li><li>The</li><li>rules</li><li>live</li><li>in</li><li>the</li><li>account</li></ul>
+        <h2>Hard limits.<br>Not good intentions.</h2>
+      </div>
+      <a class="btn btn-white" href="/console/agents.html#allowance">Grant an allowance</a>
+    </div>
+    <div class="cards">
+      <article class="card"><svg class="ill" viewBox="0 0 200 160" aria-hidden="true"><use href="#plat"/><use href="#i-coins"/></svg>
+        <p>A <b>daily budget</b> for each agent, counted per UTC day. Revoking and granting again does not reset it.</p></article>
+      <article class="card"><svg class="ill" viewBox="0 0 200 160" aria-hidden="true"><use href="#plat"/><use href="#i-gauge"/></svg>
+        <p>A <b>cap on every payment</b>. Anything above it is refused before it reaches the chain, with the reason.</p></article>
+      <article class="card"><svg class="ill" viewBox="0 0 200 160" aria-hidden="true"><use href="#plat"/><use href="#i-list"/></svg>
+        <p>An <b>approved-merchant list</b>, each merchant with its own daily cap. Every other address is refused.</p></article>
+    </div>
+  </div>
+</section>
+
+<section class="sec sec-dark" id="off-switch">
+  <div class="wrap">
+    <div class="sec-head">
+      <div>
+        <ul class="tags" aria-label="The off switch"><li class="s" aria-hidden="true"><svg><use href="#spark"/></svg></li><li>The</li><li>off</li><li>switch</li></ul>
+        <h2>Stop a runaway agent<br>in <span class="strike">hours</span> seconds</h2>
+      </div>
+      <a class="btn btn-lime" href="/console/">Open the console</a>
+    </div>
+    <div class="cards">
+      <article class="card"><svg class="ill" viewBox="0 0 200 160" aria-hidden="true"><use href="#plat"/><use href="#i-watch"/></svg>
+        <p>An <b>on-chain rate limit</b>: at most a set number of payments in any sliding window, for example 3 a minute, even when nothing else is watching.</p></article>
+      <article class="card"><svg class="ill" viewBox="0 0 200 160" aria-hidden="true"><use href="#plat"/><use href="#i-snow"/></svg>
+        <p>A watcher sees a burst and <b>freezes the account</b> with a guardian key, which can freeze but never spend.</p></article>
+      <article class="card"><svg class="ill" viewBox="0 0 200 160" aria-hidden="true"><use href="#plat"/><use href="#i-keyx"/></svg>
+        <p>The owner <b>revokes the agent</b> in one transaction. Its next payment is refused.</p></article>
+    </div>
+  </div>
+</section>
+
+<section class="sec sec-ink" id="escrow">
+  <div class="wrap">
+    <div class="sec-head">
+      <div>
+        <ul class="tags" aria-label="Pay only for good data"><li class="s" aria-hidden="true"><svg><use href="#spark"/></svg></li><li>Pay</li><li>only</li><li>for</li><li>good</li><li>data</li></ul>
+        <h2>Bad answer?<br>The money waits.</h2>
+        <p class="note">A limit stops overspending, but not paying for stale or empty data. With escrow, a second contract holds the payment until the agent has checked the answer.</p>
+      </div>
+      <a class="btn btn-lime" href="/console/activity.html#escrow">See the deals</a>
+    </div>
+    <div class="cards">
+      <article class="card"><svg class="ill" viewBox="0 0 200 160" aria-hidden="true"><use href="#plat"/><use href="#i-vault"/></svg>
+        <p>The agent pays <b>into escrow</b>, under the same budget, caps and rate limit. The merchant answers.</p></article>
+      <article class="card"><svg class="ill" viewBox="0 0 200 160" aria-hidden="true"><use href="#plat"/><use href="#i-gauge"/></svg>
+        <p>The agent <b>checks the answer</b>: valid JSON, the fields it needs, fresh enough. Good data is accepted and the merchant is paid.</p></article>
+      <article class="card"><svg class="ill" viewBox="0 0 200 160" aria-hidden="true"><use href="#plat"/><use href="#i-keyx"/></svg>
+        <p>Bad data is <b>disputed</b> and a judge named in the deal refunds or pays. If nobody acts, the merchant claims it after the window.</p></article>
+    </div>
+  </div>
+</section>
+
+<section class="sec sec-peach" id="stellar">
+  <div class="wrap">
+    <div class="sec-head">
+      <div>
+        <ul class="tags" aria-label="Why Stellar"><li class="s" aria-hidden="true"><svg><use href="#spark"/></svg></li><li>Why</li><li>Stellar</li></ul>
+        <h2>Settles in seconds.<br>Under 0.01 XLM a payment.</h2>
+        <p class="note">Fees measured on testnet: 0.0017 to 0.0077 XLM per x402 payment, paid by the facilitator, not the agent. Opening an escrow deal costs more, 0.014 to 0.025 XLM, because it also stores the deal.</p>
+      </div>
+      <a class="btn btn-white" href="#evidence">See the evidence</a>
+    </div>
+    <div class="cards four">
+      <article class="card"><svg class="ill" viewBox="0 0 200 160" aria-hidden="true"><use href="#plat"/><use href="#i-zipper"/></svg>
+        <p><b>Protocol 27 delegated auth.</b> The agent signs as a delegate of the smart account, and the account decides.</p></article>
+      <article class="card"><svg class="ill" viewBox="0 0 200 160" aria-hidden="true"><use href="#plat"/><use href="#i-x402"/></svg>
+        <p><b>x402 as it is.</b> Merchants use the official x402 middleware, unchanged.</p></article>
+      <article class="card"><svg class="ill" viewBox="0 0 200 160" aria-hidden="true"><use href="#plat"/><use href="#i-assets"/></svg>
+        <p><b>XLM or a trustline asset</b> such as USDC, through its Stellar Asset Contract. Tested with XLM and a USDC-style test asset, not yet with USDC itself.</p></article>
+      <article class="card"><svg class="ill" viewBox="0 0 200 160" aria-hidden="true"><use href="#plat"/><use href="#i-log"/></svg>
+        <p><b>Everything on-chain.</b> Grants, payments, freezes and revokes are contract events, indexed by the console.</p></article>
+    </div>
+  </div>
+</section>
+
+<section class="sec sec-dark" id="who">
+  <div class="wrap">
+    <ul class="tags" aria-label="Who it's for"><li class="s" aria-hidden="true"><svg><use href="#spark"/></svg></li><li>Who</li><li>it's</li><li>for</li></ul>
+    <h2 class="lime">Spending control<br>for every agent</h2>
+    <div class="tabs" role="tablist" aria-label="Who it's for">
+      <button class="tab" role="tab" id="t-dev" aria-controls="p-dev" aria-selected="true"><svg aria-hidden="true"><use href="#spark"/></svg>Developers</button>
+      <button class="tab" role="tab" id="t-teams" aria-controls="p-teams" aria-selected="false" tabindex="-1"><svg aria-hidden="true"><use href="#spark"/></svg>Teams with many agents</button>
+      <button class="tab" role="tab" id="t-platforms" aria-controls="p-platforms" aria-selected="false" tabindex="-1"><svg aria-hidden="true"><use href="#spark"/></svg>Agent platforms</button>
+      <button class="tab" role="tab" id="t-finance" aria-controls="p-finance" aria-selected="false" tabindex="-1"><svg aria-hidden="true"><use href="#spark"/></svg>Finance and security</button>
+    </div>
+    <div class="panel" role="tabpanel" id="p-dev" aria-labelledby="t-dev">
+      <svg viewBox="0 0 200 160" aria-hidden="true"><use href="#plat"/><use href="#i-x402"/></svg>
+      <div>
+        <p class="lead">A bug or a bad prompt cannot drain a wallet the agent never holds.</p>
+        <p>Your agent buys API data over x402. Revoke gives it a hard daily cap, a per-payment cap, a rate limit and an approved-merchant list that it cannot get around. Swap <code>fetch</code> for <code>payingFetch()</code>, or give Claude or Cursor a pay tool through the Revoke MCP server.</p>
+        <div class="btn-row"><a class="btn btn-white" href="#run">Try the demo</a><a class="btn btn-line-dark" href="/console/start.html#mcp">Connect an agent</a></div>
+      </div>
+    </div>
+    <div class="panel" role="tabpanel" id="p-teams" aria-labelledby="t-teams" hidden>
+      <svg viewBox="0 0 200 160" aria-hidden="true"><use href="#plat"/><use href="#i-list"/></svg>
+      <div>
+        <p class="lead">One account, a separate allowance for every agent.</p>
+        <p>No shared keys and no painful offboarding. Each agent gets its own budget, merchants and rate limit, and one click revokes it.</p>
+        <a class="btn btn-white" href="/console/agents.html">Manage agents</a>
+      </div>
+    </div>
+    <div class="panel" role="tabpanel" id="p-platforms" aria-labelledby="t-platforms" hidden>
+      <svg viewBox="0 0 200 160" aria-hidden="true"><use href="#plat"/><use href="#i-assets"/></svg>
+      <div>
+        <p class="lead">Your customers keep their funds.</p>
+        <p>Holding customer money is a liability. With Revoke, the platform's agents can only sign within each customer's rules.</p>
+        <a class="btn btn-white" href="#how">How it works</a>
+      </div>
+    </div>
+    <div class="panel" role="tabpanel" id="p-finance" aria-labelledby="t-finance" hidden>
+      <svg viewBox="0 0 200 160" aria-hidden="true"><use href="#plat"/><use href="#i-log"/></svg>
+      <div>
+        <p class="lead">An audit trail and an emergency stop for AI spending.</p>
+        <p>Every payment and policy change is on-chain, and a guardian key can freeze the account but never spend from it.</p>
+        <a class="btn btn-white" href="#evidence">See the evidence</a>
+      </div>
+    </div>
+  </div>
+</section>
+<svg class="band" style="--t:var(--dark-2);--b:var(--ink)" aria-hidden="true"><use href="#zip"/></svg>
+
+<section class="sec sec-ink" id="how">
+  <div class="wrap">
+    <div class="split">
+      <div>
+        <ul class="tags" aria-label="How it works"><li class="s" aria-hidden="true"><svg><use href="#spark"/></svg></li><li>How</li><li>it</li><li>works</li></ul>
+        <h2>One account.<br>Every payment<br>checked<br>on-chain.</h2>
+      </div>
+      <ol class="steps">
+        <li><span>A merchant answers the agent's request with <b>402 Payment Required</b> and a price.</span></li>
+        <li><span>The agent signs the transfer <b>as a delegate</b> of the Revoke account. It never holds the funds.</span></li>
+        <li><span>A facilitator submits it, and the account's <code>__check_auth</code> checks the token, merchant, caps, budget, rate limit, expiry and freeze.</span></li>
+        <li><span>Only then does money move. A refused payment never reaches the chain, and the agent is told which rule said no.</span></li>
+      </ol>
+    </div>
+
+    <div class="inside">
+      <div class="inside-head">
+        <h3>Inside the console</h3>
+        <div class="btn-row"><a class="btn btn-line" href="/console/create.html">Create your account</a><a class="btn btn-lime" href="/console/">Open the console</a></div>
+      </div>
+      <div class="pages">
+        <a class="page-card" href="/console/"><svg class="ill" viewBox="0 0 200 160" aria-hidden="true"><use href="#plat"/><use href="#i-gauge"/></svg><b>Overview</b><span>Account status, today's spending against the budgets, the latest payments and alerts, and the emergency stop.</span></a>
+        <a class="page-card" href="/console/agents.html"><svg class="ill" viewBox="0 0 200 160" aria-hidden="true"><use href="#plat"/><use href="#i-coins"/></svg><b>Agents</b><span>Give, change or revoke each agent's allowance: budget, caps, rate limit, merchants and expiry.</span></a>
+        <a class="page-card" href="/console/activity.html"><svg class="ill" viewBox="0 0 200 160" aria-hidden="true"><use href="#plat"/><use href="#i-log"/></svg><b>Activity</b><span>Every payment, alert and policy change, each with a link to its transaction.</span></a>
+        <a class="page-card" href="/console/start.html"><svg class="ill" viewBox="0 0 200 160" aria-hidden="true"><use href="#plat"/><use href="#i-list"/></svg><b>How to use it</b><span>Step by step for owners, agent developers and merchants, plus the command line.</span></a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec sec-paper" id="evidence">
+  <div class="wrap">
+    <div class="sec-head">
+      <div>
+        <ul class="tags" aria-label="Proof on testnet"><li class="s" aria-hidden="true"><svg><use href="#spark"/></svg></li><li>Proof</li><li>on</li><li>testnet</li></ul>
+        <h2>Don't take our word<br>for it. Check the chain.</h2>
+      </div>
+      <a class="btn btn-line-dark" target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/contract/CBYYDA6OGPFMGXFWYGTJ6PPUYARR47EYYFMCODACNPMUATZQUU65BQR7">The account contract ↗</a>
+    </div>
+    <p>The first five rows are on the current deployment: account <span class="mono">CBYYDA6O…BQR7</span> with escrow <span class="mono">CD2GB24K…OTCZ</span>. The next two are on an account created with the wallet page from the same code. The last three are on earlier deployments without escrow. The README lists them all with the rest of the evidence.</p>
+    <div class="rows">
+      <div class="r"><div class="kind">x402 payment</div><div><div class="what">0.5 XLM paid to Merchant A</div><a class="tx" target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/tx/673d5f29e9628ef744190c842abc844ef45c88818ec1828ba1edf0a1b27ef553">tx 673d5f29… ↗</a></div>
+        <p>Paid from the Revoke account. The agent signed as a delegate, and the facilitator submitted it.</p></div>
+      <div class="r"><div class="kind">Escrow · accepted</div><div><div class="what">0.5 XLM held, checked, then paid to Merchant A</div><a class="tx" target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/tx/b34619c914854923a307493a81f75add53a074b4eecf6618b66a4906dfa56b47">open b34619c9… ↗</a><a class="tx" target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/tx/ba1b734e645d8aab00a7449b9faf01af57e448449cdff095221d6d124c0c2e39">accept ba1b734e… ↗</a></div>
+        <p>The weather data passed the agent's checks, so it accepted and the escrow paid the merchant.</p></div>
+      <div class="r"><div class="kind">Escrow · judged</div><div><div class="what">Stale news disputed, refunded by the judge</div><a class="tx" target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/tx/90a81307f972374a1335854705f1c55d3e900c3f2bc633d448e3879a93f573ef">dispute 90a81307… ↗</a><a class="tx" target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/tx/421a8e5f96b41cde89e34962f1a87307ca1f6ea5742a9be4be688962d693c932">refund 421a8e5f… ↗</a></div>
+        <p>The news was two days old. The agent disputed, and the judge sent the 1 XLM back to the account.</p></div>
+      <div class="r"><div class="kind">Escrow · claimed</div><div><div class="what">The agent stayed silent; the merchant claimed</div><a class="tx" target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/tx/247f226a25f6c2beb0820fb5b760e59f4bd9f7a37f0a8f1cd6ebeff85103128c">open 247f226a… ↗</a><a class="tx" target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/tx/465a73a40204c005320a42469cf4e701eeb20bf03ff4273665aff5722fd8b9f1">claim 465a73a4… ↗</a></div>
+        <p>After the 120-second window, anyone can release an undisputed deal to the merchant.</p></div>
+      <div class="r"><div class="kind">Auto-freeze</div><div><div class="what">The watcher froze the account</div><a class="tx" target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/tx/800fffdb295ccfd1d019772cef04147d19747efa35a1dc9009cf4a41ef5b9daa">tx 800fffdb… ↗</a></div>
+        <p>It saw 3 payments within 60 seconds and froze the account with the guardian key. The owner unfroze it afterwards.</p></div>
+      <div class="r"><div class="kind">Wallet page</div><div><div class="what">A new account, created and set up step by step</div><a class="tx" target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/tx/0fe1157be9d798d077c17ac78d2c2320cf1b214a0345a376e58a569c298bdb92">create 0fe1157b… ↗</a><a class="tx" target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/tx/f3180859766a7397b2e94271a2993013a2421dbf9a612b517571db443f6fc733">allowance f3180859… ↗</a><a class="tx" target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/tx/79dc459bf03a83a2e16f6d6d9fd53e6aa2bef285e246c4c7fe3031b542e9086c">take out 79dc459b… ↗</a></div>
+        <p>Account <span class="mono">CDKYVG…3EXT</span>, made on the Create account page by a browser test from the same contract code. These owner steps were script-signed by a stand-in wallet holding a throwaway key, not by Varial.</p></div>
+      <div class="r"><div class="kind">MCP · facilitator</div><div><div class="what">Paid from an MCP tool, and through the standalone facilitator</div><a class="tx" target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/tx/54423f9341dbd91eb46c283d76d78e1adb48453e5f64bed228cb06ce66216ac3">revoke_pay 54423f93… ↗</a><a class="tx" target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/tx/9f267cfbbf8834b62349e9469e858afb0eb17ad8ced65f6acfa03082718e0fdc">facilitator 9f267cfb… ↗</a></div>
+        <p>From the same account, signed by its agent's key: <code>revoke_pay</code> called through the MCP SDK's own client, and a payment settled over HTTP by <code>npm run facilitator</code>.</p></div>
+      <div class="r"><div class="kind">Rate limit</div><div><div class="what">3 payments in a minute, the most allowed</div><a class="tx" target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/tx/d7a11a241c04674f301fe3f189f8c6df966bd62d9704dd85e9048bd6bb2ef211">tx d7a11a24… ↗</a><a class="tx" target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/tx/7f135e6ce2d872215803ebfc800554c173cdd95adfec6023ba194ccc14f31e94">tx 7f135e6c… ↗</a><a class="tx" target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/tx/7edefd102bcf9093883b6b8f974fb6c97eb78d5ab26e8a314d269656eaf5384f">tx 7edefd10… ↗</a></div>
+        <p>On the earlier <span class="mono">CDU5B7IK…3CM</span> deployment. The limit was 3 payments in any 60 seconds, so the contract refused a fourth before it reached the chain: “rate limit: at most 3 payments in any 60s”.</p></div>
+      <div class="r"><div class="kind">Revoke</div><div><div class="what">A second agent revoked</div><a class="tx" target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/tx/f533194e294b26982d63d62730090288be2c6b4adf8b4b7fbdfa0acfb52b8f59">grant f533194e… ↗</a><a class="tx" target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/tx/427fe4b593101de6faa1a747080963f7a0afe1fc0215b209e3853fce3c291df3">revoke 427fe4b5… ↗</a></div>
+        <p>On the earlier <span class="mono">CDU5B7IK…3CM</span> deployment. Granted and then revoked from the owner console, one transaction each.</p></div>
+      <div class="r"><div class="kind">Trustline asset</div><div><div class="what">0.5 TESTDOLLAR paid to Merchant A</div><a class="tx" target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/tx/3d9dae84c7d76af791475e2075f89329c0370554724e9e64f343a633271dce93">tx 3d9dae84… ↗</a></div>
+        <p>The same flow on another earlier deployment, <span class="mono">CA2QDAPI…CXKR</span>, paying in a test asset that needs trustlines, like USDC.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="sec sec-lime run" id="run">
+  <div class="wrap">
+    <h2>Run it yourself</h2>
+    <p class="sub">Testnet only, no real money. <b>Your own account:</b> with Node 22 and the Varial wallet, run <code>npm run explorer</code> in <span class="mono">app/</span> and open the Create account page on that local console. <b>The full demo</b> below also needs Rust and the Stellar CLI.</p>
+    <div class="cmds">
+      <div class="cmd"><span class="n">1</span><code>cd app &amp;&amp; npm install</code><button class="copy" data-copy="cd app &amp;&amp; npm install">Copy</button></div>
+      <div class="cmd"><span class="n">2</span><code>npm run setup</code><button class="copy" data-copy="npm run setup">Copy</button></div>
+      <div class="cmd"><span class="n">3</span><code>npm run demo</code><button class="copy" data-copy="npm run demo">Copy</button></div>
+    </div>
+    <div class="btn-row"><a class="btn btn-white" href="/console/">Open the console</a><a class="btn btn-line-dark" href="/console/create.html">Create your account</a></div>
+    <div class="works">
+      <h3>Works with</h3>
+      <ul><li>XLM</li><li>Trustline assets</li><li>x402 merchants</li><li>Escrow with a judge</li><li>Stellar CLI</li><li>Varial wallet</li><li>MCP server</li></ul>
+    </div>
+    <p class="big">Put your agent<br>on an allowance.</p>
+    <a class="btn btn-line-dark" href="/console/start.html">How to use it</a>
+    <footer class="foot">
+      <div class="l">MIT license · Testnet only, not audited · MPP, the Noir proof, other wallets and passkeys are not built yet</div>
+      <div>Revoke: revocable, policy-bound agent spending on Stellar</div>
+      <div class="r"><a href="#top">Back to top ↑</a></div>
+    </footer>
+  </div>
+</section>
+<svg class="band" style="--t:var(--lime);--b:var(--ink)" aria-hidden="true"><use href="#zip"/></svg>
+
+</main>
+<script src="/landing.js" defer></script>
+</body>
+</html>

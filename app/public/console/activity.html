@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Activity · Revoke console</title>
+<meta name="description" content="Every payment, alert and policy change on your Revoke account, with links to the transactions.">
+<meta name="theme-color" content="#1b1f1e">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%231b1f1e'/%3E%3Crect x='5' y='5' width='22' height='22' rx='7' fill='none' stroke='%23bff488' stroke-width='3'/%3E%3Cpath d='M11 21 L21 11' stroke='%23bff488' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lexend:wght@300;400;500;600;700&amp;display=swap">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/console.js"></script>
+</head>
+<body class="app" data-page="activity">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><symbol id="spark" viewBox="0 0 20 20"><path d="M10,0.5 Q11.3,8.7 19.5,10 Q11.3,11.3 10,19.5 Q8.7,11.3 0.5,10 Q8.7,8.7 10,0.5Z"/></symbol></svg>
+<a class="sr-only" href="#main">Skip to content</a>
+
+<header class="nav app-nav">
+  <div class="wrap">
+    <a class="logo" href="/" aria-label="Revoke home page">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="2.5" y="2.5" width="27" height="27" rx="9" fill="none" stroke="currentColor" stroke-width="3"/><path d="M10 22 L22 10" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+      <span>Revoke</span>
+    </a>
+    <nav aria-label="Console pages">
+      <ul class="nav-links">
+        <li><a href="/console/">Overview</a></li>
+        <li><a href="/console/agents.html">Agents</a></li>
+        <li><a href="/console/activity.html" aria-current="page">Activity</a></li>
+        <li><a href="/console/start.html">How to use it</a></li>
+      </ul>
+    </nav>
+    <div class="app-status" id="status" aria-live="polite"><span class="muted">Connecting…</span></div>
+    <div class="app-wallet" id="wallet"></div>
+  </div>
+</header>
+
+<main id="main" class="wrap app-main">
+  <div class="app-head">
+    <ul class="tags" aria-label="Owner console"><li class="s" aria-hidden="true"><svg><use href="#spark"/></svg></li><li>Owner</li><li>console</li></ul>
+    <h1 class="app-title">Activity</h1>
+    <p class="app-sub">Every payment, alert and policy change, newest first, each with a link to the transaction.</p>
+    <p class="app-account" id="account-pick"></p>
+  </div>
+  <div class="console">
+<h3 id="payments"><svg aria-hidden="true"><use href="#spark"/></svg>Payments</h3>
+    <p class="sub" id="spends-sum"></p>
+    <div class="table-wrap" id="spends"></div>
+
+    <h3 id="escrow"><svg aria-hidden="true"><use href="#spark"/></svg>Escrow</h3>
+    <p class="sub">An escrow payment locks the money in the escrow contract instead of paying the merchant. The agent checks what it bought, then <b>accepts</b> (the merchant is paid) or <b>disputes</b> (the money stays locked until the judge refunds this account or pays the merchant). If nobody complains before the deadline, the merchant can claim it. You can accept or dispute here too. A refund returns the money, not today's budget.</p>
+    <p class="sub" id="escrow-sum"></p>
+    <div class="table-wrap" id="deals"></div>
+
+    <h3 id="alerts-head"><svg aria-hidden="true"><use href="#spark"/></svg>Alerts</h3>
+    <p class="sub">The watcher runs inside the explorer. By default it raises a <b>burst</b> alert when one agent makes 3 payments within 60 seconds, and freezes the account with the guardian key if the burst happened in the last 5 minutes. It only warns for the rest: a <b>budget</b> alert at 80% of an agent's daily budget, a <b>repeat</b> alert when an agent pays the same merchant the same amount 4 times within 30 minutes (a slow loop), and a <b>dispute</b> alert when an escrow deal is disputed.</p>
+    <div class="table-wrap" id="alerts"></div>
+
+    <h3 id="policy"><svg aria-hidden="true"><use href="#spark"/></svg>Policy changes</h3>
+    <p class="sub">Grants, revokes, freezes, escrow settings and key changes, as recorded in the contract's events.</p>
+    <div class="table-wrap" id="admin"></div>
+  </div>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<footer class="wrap app-foot">
+  <span>Stellar testnet. With <b>Connect wallet</b>, the owner signs each action in their Varial wallet. Without a wallet, this local demo signs them with the owner key in <span class="mono">app/.env</span>, for the demo account only.</span>
+  <span>Account <span data-contract>…</span> · <a href="/">Back to the site</a></span>
+</footer>
+</body>
+</html>

@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agents · Revoke console</title>
+<meta name="description" content="Give, change or revoke the allowance of each AI agent that pays from your Revoke account.">
+<meta name="theme-color" content="#1b1f1e">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%231b1f1e'/%3E%3Crect x='5' y='5' width='22' height='22' rx='7' fill='none' stroke='%23bff488' stroke-width='3'/%3E%3Cpath d='M11 21 L21 11' stroke='%23bff488' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lexend:wght@300;400;500;600;700&amp;display=swap">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/console.js"></script>
+</head>
+<body class="app" data-page="agents">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><symbol id="spark" viewBox="0 0 20 20"><path d="M10,0.5 Q11.3,8.7 19.5,10 Q11.3,11.3 10,19.5 Q8.7,11.3 0.5,10 Q8.7,8.7 10,0.5Z"/></symbol></svg>
+<a class="sr-only" href="#main">Skip to content</a>
+
+<header class="nav app-nav">
+  <div class="wrap">
+    <a class="logo" href="/" aria-label="Revoke home page">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="2.5" y="2.5" width="27" height="27" rx="9" fill="none" stroke="currentColor" stroke-width="3"/><path d="M10 22 L22 10" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+      <span>Revoke</span>
+    </a>
+    <nav aria-label="Console pages">
+      <ul class="nav-links">
+        <li><a href="/console/">Overview</a></li>
+        <li><a href="/console/agents.html" aria-current="page">Agents</a></li>
+        <li><a href="/console/activity.html">Activity</a></li>
+        <li><a href="/console/start.html">How to use it</a></li>
+      </ul>
+    </nav>
+    <div class="app-status" id="status" aria-live="polite"><span class="muted">Connecting…</span></div>
+    <div class="app-wallet" id="wallet"></div>
+  </div>
+</header>
+
+<main id="main" class="wrap app-main">
+  <div class="app-head">
+    <ul class="tags" aria-label="Owner console"><li class="s" aria-hidden="true"><svg><use href="#spark"/></svg></li><li>Owner</li><li>console</li></ul>
+    <h1 class="app-title">Agents</h1>
+    <p class="app-sub">Who may spend from the account, how much, and where.</p>
+    <p class="app-account" id="account-pick"></p>
+  </div>
+  <div class="console">
+<h3><svg aria-hidden="true"><use href="#spark"/></svg>Agents</h3>
+    <p class="sub">Each agent signs payments with its own key. Its allowance lives in the Revoke account, so you can change it or take it away at any time, in one transaction.</p>
+    <div class="table-wrap" id="agents" data-view="full"></div>
+
+    <h3 id="allowance"><svg aria-hidden="true"><use href="#spark"/></svg>Give or change an allowance</h3>
+    <div class="card">
+      <form id="grant" novalidate>
+        <label class="wide">Agent address<input name="agent" class="mono" placeholder="G…" autocomplete="off" spellcheck="false" required></label>
+        <label>Daily budget<input name="budget" type="number" step="any" min="0" value="10" required><small>The most it can spend per UTC day</small></label>
+        <label>Per-payment cap<input name="perCall" type="number" step="any" min="0" value="2" required><small>The largest single payment</small></label>
+        <label>Max payments per window<input name="maxCalls" type="number" step="1" min="0" max="50" value="3"><small>0 means no rate limit</small></label>
+        <label>Window (seconds)<input name="window" type="number" step="1" min="1" max="86400" value="60"><small>For example 60 for a minute</small></label>
+        <label>Days valid<input name="days" type="number" step="1" min="1" value="30"><small>After this the allowance expires</small></label>
+        <label>Token<select name="token" data-tokens></select><small>The one token this agent may spend</small></label>
+        <label class="wide"><span>Merchants, one per line as <span class="mono">G…:daily cap</span></span><textarea name="merchants" spellcheck="false" required></textarea><small>Payments to any other address are refused</small></label>
+        <p class="summary wide" id="summary" aria-live="polite"></p>
+        <div class="problems wide" id="form-problems" role="alert"></div>
+        <div class="wide row">
+          <button class="primary" type="submit">Save allowance</button>
+          <button type="reset">Clear</button>
+          <span class="muted">Saving sends one transaction signed by the owner. It replaces the agent's allowance and restarts its expiry; what the agent already spent today still counts.</span>
+        </div>
+      </form>
+    </div>
+  </div>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<footer class="wrap app-foot">
+  <span>Stellar testnet. With <b>Connect wallet</b>, the owner signs each action in their Varial wallet. Without a wallet, this local demo signs them with the owner key in <span class="mono">app/.env</span>, for the demo account only.</span>
+  <span>Account <span data-contract>…</span> · <a href="/">Back to the site</a></span>
+</footer>
+</body>
+</html>

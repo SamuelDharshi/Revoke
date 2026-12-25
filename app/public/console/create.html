@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Create your account · Revoke console</title>
+<meta name="description" content="Create your own Revoke account on Stellar testnet with your wallet: you become its owner, fund it, and give your AI agent an allowance.">
+<meta name="theme-color" content="#1b1f1e">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%231b1f1e'/%3E%3Crect x='5' y='5' width='22' height='22' rx='7' fill='none' stroke='%23bff488' stroke-width='3'/%3E%3Cpath d='M11 21 L21 11' stroke='%23bff488' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lexend:wght@300;400;500;600;700&amp;display=swap">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/create.js"></script>
+</head>
+<body class="app" data-page="create">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><symbol id="spark" viewBox="0 0 20 20"><path d="M10,0.5 Q11.3,8.7 19.5,10 Q11.3,11.3 10,19.5 Q8.7,11.3 0.5,10 Q8.7,8.7 10,0.5Z"/></symbol></svg>
+<a class="sr-only" href="#main">Skip to content</a>
+
+<header class="nav app-nav">
+  <div class="wrap">
+    <a class="logo" href="/" aria-label="Revoke home page">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="2.5" y="2.5" width="27" height="27" rx="9" fill="none" stroke="currentColor" stroke-width="3"/><path d="M10 22 L22 10" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+      <span>Revoke</span>
+    </a>
+    <nav aria-label="Console pages">
+      <ul class="nav-links">
+        <li><a href="/console/">Overview</a></li>
+        <li><a href="/console/agents.html">Agents</a></li>
+        <li><a href="/console/activity.html">Activity</a></li>
+        <li><a href="/console/start.html">How to use it</a></li>
+      </ul>
+    </nav>
+    <div class="app-status" id="status" aria-live="polite"><span class="dot ok"></span><b>Testnet</b></div>
+    <div class="app-wallet" id="wallet"></div>
+  </div>
+</header>
+
+<main id="main" class="wrap app-main">
+  <div class="app-head">
+    <ul class="tags" aria-label="Get started"><li class="s" aria-hidden="true"><svg><use href="#spark"/></svg></li><li>Get</li><li>started</li></ul>
+    <h1 class="app-title">Create your account</h1>
+    <p class="app-sub">Your own Revoke account on Stellar testnet, owned by your wallet. You approve every transaction in your wallet; nothing here holds your keys.</p>
+  </div>
+  <div class="console">
+    <ol class="wizard" id="wizard">
+      <li class="step" id="step-wallet">
+        <div class="step-head"><span class="step-n">1</span><h3>Connect your wallet</h3><span class="step-state" data-state></span></div>
+        <div class="step-body" data-body><p class="muted">Loading…</p></div>
+      </li>
+      <li class="step" id="step-xlm">
+        <div class="step-head"><span class="step-n">2</span><h3>Get test XLM</h3><span class="step-state" data-state></span></div>
+        <div class="step-body" data-body></div>
+      </li>
+      <li class="step" id="step-create">
+        <div class="step-head"><span class="step-n">3</span><h3>Create your Revoke account</h3><span class="step-state" data-state></span></div>
+        <div class="step-body" data-body></div>
+      </li>
+      <li class="step" id="step-fund">
+        <div class="step-head"><span class="step-n">4</span><h3>Add money</h3><span class="step-state" data-state></span></div>
+        <div class="step-body" data-body></div>
+      </li>
+      <li class="step" id="step-escrow">
+        <div class="step-head"><span class="step-n">5</span><h3>Turn on escrow <span class="muted">(optional)</span></h3><span class="step-state" data-state></span></div>
+        <div class="step-body" data-body></div>
+      </li>
+      <li class="step" id="step-agent">
+        <div class="step-head"><span class="step-n">6</span><h3>Give your agent an allowance</h3><span class="step-state" data-state></span></div>
+        <div class="step-body" data-body></div>
+      </li>
+      <li class="step" id="step-connect">
+        <div class="step-head"><span class="step-n">7</span><h3>Connect your agent</h3><span class="step-state" data-state></span></div>
+        <div class="step-body" data-body></div>
+      </li>
+    </ol>
+  </div>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<footer class="wrap app-foot">
+  <span>Stellar testnet only: test XLM has no value. Your wallet signs every step and pays its own network fees. This page runs on your local console (<span class="mono">npm run explorer</span>); no Rust, Stellar CLI or key import is needed.</span>
+  <span><a href="/console/">Open the console</a> · <a href="/">Back to the site</a></span>
+</footer>
+</body>
+</html>

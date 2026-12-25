@@ -1,0 +1,544 @@
+// Shared script for the owner console pages in /console/. A page holds only some
+// of the containers below; every renderer skips the ones that are missing.
+import { DEAL_OUTCOME, adminDetail, agentStatus, allowanceSummary, checkAllowance, dealsFrom, esc, isAccountId, short, spentTodayAt, tok, units, untilDeadline, withAccount } from "/console-lib.js";
+import { TESTNET, walletById } from "/wallet.js";
+
+const $ = (id) => document.getElementById(id);
+const put = (id, html) => {
+  const el = $(id);
+  if (el) el.innerHTML = html;
+  return el;
+};
+const when = (t) => new Date(t).toLocaleString();
+const txLink = (h) =>
+  h ? `<a class="mono" target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/tx/${esc(h)}">${esc(h.slice(0, 10))}…</a>` : "";
+/** Newest first, cut to the container's data-limit if it has one. */
+const newest = (list, el) => list.slice().reverse().slice(0, Number(el.dataset.limit) || undefined);
+const table = (head, rows, cls = "") =>
+  `<table${cls ? ` class="${cls}"` : ""}><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>`;
+
+const PILL = { active: "ok", frozen: "bad", expired: "warn", revoked: "bad", none: "muted" };
+const DEAL_PILL = { Held: "info", Disputed: "warn", Released: "ok", Refunded: "muted" };
+const LABEL = { active: "active", frozen: "frozen", expired: "expired", revoked: "revoked", none: "no allowance" };
+
+let last = null; // { s, e } from the latest refresh
+let prefilled = false;
+
+// ---------- messages ----------
+let toastTimer;
+function toast(html, keep = false) {
+  const el = $("toast");
+  if (!el) return;
+  clearTimeout(toastTimer);
+  el.hidden = !html;
+  el.innerHTML = html ? `<span>${html}</span><button type="button" class="toast-x" aria-label="Dismiss">×</button>` : "";
+  if (html && !keep) toastTimer = setTimeout(() => (el.hidden = true), 10000);
+}
+
+// ---------- which account ----------
+// ?account=C… opens any Revoke account; the console remembers the last one,
+// so after creating an account the pages show it. Without one, the explorer
+// shows the account in app/.env (the demo account).
+const ACCOUNT_KEY = "revoke-account";
+const asked = new URLSearchParams(location.search).get("account");
+if (isAccountId(asked)) localStorage.setItem(ACCOUNT_KEY, asked);
+let account = isAccountId(asked) ? asked : (isAccountId(localStorage.getItem(ACCOUNT_KEY)) ? localStorage.getItem(ACCOUNT_KEY) : "");
+const api = (path) => withAccount(path, account);
+const config = fetch("/api/config").then((r) => r.json()).catch(() => ({ tokens: [], merchants: [] }));
+
+/** Keep the chosen account when moving between console pages. */
+function carryAccount() {
+  if (!account) return;
+  document.querySelectorAll('a[href^="/console/"]').forEach((a) => {
+    const u = new URL(a.getAttribute("href"), location.origin);
+    if (u.pathname.endsWith("/create.html")) return;
+    a.setAttribute("href", withAccount(u.pathname, account) + u.hash);
+  });
+}
+
+/** Switch the console to another account (or back to the demo account with ""). */
+function openAccount(id) {
+  if (id) localStorage.setItem(ACCOUNT_KEY, id);
+  else localStorage.removeItem(ACCOUNT_KEY);
+  location.href = id ? withAccount(location.pathname, id) : location.pathname;
+}
+
+let owned = { address: null, list: [] }; // accounts the connected wallet owns
+async function loadOwned() {
+  if (!wallet) return;
+  if (owned.address === wallet.address) return;
+  owned = { address: wallet.address, list: [] };
+  try {
+    owned.list = (await (await fetch(`/api/accounts?owner=${wallet.address}`)).json()).accounts || [];
+  } catch {}
+  renderAccountPick();
+}
+
+async function renderAccountPick() {
+  const el = $("account-pick");
+  if (!el || !last?.s) return;
+  const cfg = await config;
+  const current = last.s.contractId;
+  const options = new Map([[current, current === cfg.defaultAccount ? "demo account" : wallet && last.s.owner === wallet.address ? "your account" : "account"]]);
+  if (cfg.defaultAccount) options.set(cfg.defaultAccount, options.get(cfg.defaultAccount) || "demo account");
+  for (const a of owned.list) if (!options.has(a.id) || options.get(a.id) === "account") options.set(a.id, a.demo ? "demo account, yours" : "your account");
+  el.innerHTML = `<label class="pick">Account <select id="account-select">${[...options].map(([id, label]) =>
+    `<option value="${esc(id)}"${id === current ? " selected" : ""}>${esc(short(id))} · ${esc(label)}</option>`).join("")}</select></label>
+    <a class="mono" target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/contract/${esc(current)}">${esc(short(current))} ↗</a>
+    · <a href="/console/create.html">Create a new account</a>`;
+  $("account-select").onchange = (ev) => openAccount(ev.target.value === cfg.defaultAccount ? "" : ev.target.value);
+}
+
+// ---------- wallet ----------
+// The wallet's own code sits behind /wallet.js (Varial, the Stellar
+// Development Foundation's wallet formerly called Freighter, is the default).
+const REMEMBER = "revoke-wallet";
+let wallet = null; // { address, w } once connected
+const remembered = () => localStorage.getItem(REMEMBER);
+const walletFor = (id) => walletById(id === "1" ? "varial" : id);
+
+function walletRole(address) {
+  const s = last?.s;
+  if (!s) return "";
+  if (address === s.owner) return "owner";
+  if (address === s.guardian) return "guardian";
+  return "not the owner";
+}
+
+function renderWallet() {
+  const el = $("wallet");
+  if (!el) return;
+  if (!wallet) {
+    el.innerHTML = `<button type="button" class="wallet-btn" data-wallet="connect">Connect wallet</button>`;
+    return;
+  }
+  const role = walletRole(wallet.address);
+  const cls = role === "owner" ? "ok" : role === "guardian" ? "warn" : "bad";
+  el.innerHTML = `<span class="wallet-on" title="${esc(wallet.address)}"><span class="mono">${short(wallet.address)}</span>${role ? `<span class="pill ${cls}">${esc(role)}</span>` : ""}<button type="button" class="wallet-x" data-wallet="disconnect" aria-label="Disconnect wallet" title="Disconnect">×</button></span>`;
+}
+
+/** Ask the wallet for the account; quiet = only if the site was approved before. */
+async function connectWallet(quiet = false, id = remembered() || "varial") {
+  const w = walletFor(id);
+  try {
+    if (!(await w.available())) {
+      if (!quiet) toast(`No Stellar wallet found. Install Varial (formerly Freighter) from <a target="_blank" rel="noopener" href="https://varialwallet.com/">varialwallet.com</a>, then reload this page.`, true);
+      return;
+    }
+    if (quiet && !(await w.allowed())) return;
+    const address = await w.connect(quiet);
+    const net = await w.network();
+    if (net.passphrase !== TESTNET) {
+      if (!quiet) toast(`<span class="bad">Your wallet is on ${esc(net.name || "another network")}. Switch it to Testnet and connect again.</span>`, true);
+      return;
+    }
+    if (!last) await refresh(); // the role needs the account's owner and guardian
+    wallet = { address, w };
+    localStorage.setItem(REMEMBER, w.id);
+    renderWallet();
+    loadOwned();
+    if (!quiet) {
+      const role = walletRole(wallet.address);
+      toast(role === "owner"
+        ? `<span class="ok">Wallet connected.</span> Owner actions on this page are now signed in your wallet.`
+        : role === "guardian"
+          ? `Wallet connected as the guardian. A guardian can freeze the account; everything else needs the owner.`
+          : `Wallet connected, but ${short(wallet.address)} is not the owner of this account, so owner actions will be refused.${owned.list.length ? "" : ` <a href="/console/create.html">Create your own account</a>.`}`, role !== "owner");
+    }
+  } catch (err) {
+    if (!quiet) toast(`<span class="bad">${esc(err.message)}</span>`, true);
+  }
+}
+
+function disconnectWallet() {
+  wallet?.w.disconnect();
+  wallet = null;
+  owned = { address: null, list: [] };
+  localStorage.removeItem(REMEMBER);
+  renderWallet();
+  renderAccountPick();
+  toast(last?.s?.serverSigning ? "Wallet disconnected. Owner actions fall back to the demo owner key in app/.env." : "Wallet disconnected.");
+}
+
+const postJSON = async (url, body) => {
+  const r = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-revoke-console": "1" },
+    body: JSON.stringify(body),
+  });
+  const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
+  if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+  return j;
+};
+
+/** Build on the server, sign in the wallet, relay. Returns the transaction hash. */
+async function signedByWallet(action, body) {
+  const withAcct = account ? { ...body, account } : body;
+  let xdr, networkPassphrase;
+  if (action === "withdraw") {
+    // Two signatures: the owner's authorization for the account, then the transaction.
+    const p = await postJSON("/api/wallet/withdraw/prepare", { ...withAcct, source: wallet.address });
+    toast(`<span class="muted">Approve the withdrawal's authorization in your wallet (1 of 2)…</span>`, true);
+    const signature = await wallet.w.signAuthEntry(p.preimage, p.networkPassphrase, wallet.address);
+    ({ xdr, networkPassphrase } = await postJSON("/api/wallet/withdraw/finish", { id: p.id, signature }));
+  } else {
+    ({ xdr, networkPassphrase } = await postJSON("/api/wallet/prepare", { ...withAcct, action, source: wallet.address }));
+  }
+  toast(`<span class="muted">Approve the ${esc(action)} transaction in your wallet…</span>`, true);
+  const signed = await wallet.w.signTransaction(xdr, networkPassphrase, wallet.address);
+  toast(`<span class="muted">Sending ${esc(action)} to Stellar testnet…</span>`, true);
+  return (await postJSON("/api/wallet/submit", { xdr: signed })).tx;
+}
+
+// ---------- owner actions ----------
+// With a wallet connected, the owner signs in it. Without one, the local
+// demo explorer signs with the owner key in app/.env (if it has one).
+async function owner(action, body = {}) {
+  if (!last) await refresh();
+  if (!wallet && !last?.s?.serverSigning) {
+    toast(`Connect the owner's wallet first (<b>Connect wallet</b>, top right).`, true);
+    return;
+  }
+  toast(`<span class="muted">${wallet ? "Preparing" : "Sending"} ${esc(action)}…</span>`, true);
+  const buttons = [...document.querySelectorAll(".console button")];
+  buttons.forEach((b) => (b.disabled = true));
+  try {
+    const tx = wallet ? await signedByWallet(action, body) : (await postJSON(`/api/owner/${action}`, account ? { ...body, account } : body)).tx;
+    toast(`<span class="ok">${esc(action)} confirmed</span>${wallet ? " · signed in your wallet" : ""} ${txLink(tx)}`);
+  } catch (err) {
+    toast(`<span class="bad">${esc(err.message)}</span>`, true);
+  }
+  buttons.forEach((b) => (b.disabled = false));
+  refresh();
+}
+
+/** Where payments come from: the demo agent for the demo account, the user's own agent otherwise. */
+function howToPay(cli) {
+  return last?.s?.demo
+    ? `Run <span class="mono">npm run agent</span>, or ${cli}.`
+    : `Your agent pays with ${cli}, <span class="mono">payingFetch()</span> or the MCP server: see <a href="/console/start.html#developer">How to use it</a>.`;
+}
+
+// Dangerous buttons need a second click within 4 seconds (no browser dialog).
+function confirmClick(btn, run) {
+  if (btn.dataset.armed) {
+    delete btn.dataset.armed;
+    btn.textContent = btn.dataset.label;
+    return run();
+  }
+  btn.dataset.label = btn.textContent;
+  btn.dataset.armed = "1";
+  btn.textContent = "Click again to confirm";
+  setTimeout(() => {
+    if (btn.dataset.armed) {
+      delete btn.dataset.armed;
+      btn.textContent = btn.dataset.label;
+    }
+  }, 4000);
+}
+
+// ---------- allowance form (agents page) ----------
+const form = () => $("grant");
+const formValues = () => Object.fromEntries(new FormData(form()));
+
+/** The symbol of the token chosen in the allowance form. */
+const formSymbol = () => form()?.token?.selectedOptions?.[0]?.dataset.symbol || last?.s?.symbol || "XLM";
+
+function preview() {
+  if (form()) put("summary", esc(allowanceSummary(formValues(), formSymbol())));
+}
+
+/** Fill the token lists (allowance form, money card) with the tokens the explorer knows. */
+async function fillTokens() {
+  const cfg = await config;
+  document.querySelectorAll("select[data-tokens]").forEach((sel) => {
+    if (sel.options.length) return;
+    sel.innerHTML = (cfg.tokens || []).map((t) => `<option value="${esc(t.contract)}" data-symbol="${esc(t.symbol)}">${esc(t.symbol)}</option>`).join("");
+  });
+  preview();
+}
+
+/** Put an agent's current allowance in the form, ready to change. */
+function fillForm(agent, scroll = false) {
+  const f = form();
+  if (!f) return;
+  f.agent.value = agent;
+  const g = last?.s?.agents?.find((a) => a.agent === agent)?.grant;
+  if (g) {
+    if (f.token && [...f.token.options].some((o) => o.value === g.token)) f.token.value = g.token;
+    f.budget.value = units(g.daily_budget);
+    f.perCall.value = units(g.per_call_cap);
+    f.maxCalls.value = g.max_calls;
+    f.window.value = Number(g.window_secs) || 60;
+    f.days.value = Math.max(1, Math.ceil((Number(g.expires_at) - Date.now() / 1000) / 86400));
+    f.merchants.value = g.merchants.map(([m, cap]) => `${m}:${units(cap)}`).join("\n");
+  }
+  put("form-problems", "");
+  preview();
+  if (scroll) {
+    f.scrollIntoView({ behavior: "smooth", block: "start" });
+    f.budget.focus({ preventScroll: true });
+  }
+}
+
+function submitGrant(ev) {
+  ev.preventDefault();
+  const v = formValues();
+  const problems = checkAllowance(v);
+  put("form-problems", problems.length ? `<ul>${problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` : "");
+  if (problems.length) return;
+  owner("grant", { ...v, merchants: v.merchants.split(/\r?\n/).map((m) => m.trim()).filter(Boolean) });
+}
+
+// ---------- rendering ----------
+function render(s, e) {
+  const now = Date.now();
+  const symbol = esc(s.symbol || "");
+  const agents = s.agents || [];
+  const spends = e.events.filter((x) => x.kind === "spend");
+  const revoked = new Set(e.events.filter((x) => x.kind === "revoked").map((x) => x.topics[0]));
+  const status = (a) => agentStatus(a, s.frozen, now / 1000, revoked.has(a.agent));
+  const counts = agents.reduce((c, a) => ((c[status(a)] = (c[status(a)] || 0) + 1), c), {});
+  const paying = agents.filter((a) => ["active", "frozen"].includes(status(a)));
+  const deals = dealsFrom(e.events);
+  const open = deals.filter((d) => d.status === "Held" || d.status === "Disputed");
+
+  put("status", `<span class="dot ${s.frozen ? "bad" : "ok"}"></span><b class="${s.frozen ? "bad" : "ok"}">${s.frozen ? "Frozen" : "Active"}</b><span class="muted net">· Testnet</span>`);
+  document.querySelectorAll("[data-contract]").forEach((el) => {
+    el.innerHTML = `<a class="mono" target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/contract/${esc(e.contractId)}">${short(e.contractId)} ↗</a>`;
+  });
+  const banner = $("banner");
+  if (banner) banner.hidden = !s.frozen;
+
+  const without = [["expired", "expired"], ["revoked", "revoked"], ["none", "never granted"]]
+    .filter(([k]) => counts[k]).map(([k, label]) => `${counts[k]} ${label}`).join(" · ");
+  const spentToday = paying.reduce((t, a) => t + Number(a.spent), 0);
+  const budgets = paying.reduce((t, a) => t + Number(a.grant.daily_budget), 0);
+  put("tiles", `
+    <div class="tile"><div class="k">Account</div><div class="v ${s.frozen ? "bad" : "ok"}">${s.frozen ? "Frozen" : "Active"}</div><div class="k">${s.frozen ? "no agent can pay" : "agents can pay"}${held(s)}</div></div>
+    <div class="tile"><div class="k">Agents with an allowance</div><div class="v">${paying.length}</div><div class="k">${without || "none without one"}</div></div>
+    <div class="tile"><div class="k">Spent today</div><div class="v">${tok(spentToday)}</div><div class="k">of ${tok(budgets)} ${symbol} in daily budgets</div></div>
+    <div class="tile"><div class="k">Payments indexed</div><div class="v">${spends.length}</div><div class="k">${spends.filter((x) => x.rail === "x402").length} x402 · ${spends.filter((x) => x.rail === "escrow").length} escrow</div></div>
+    <div class="tile"><div class="k">Locked in escrow</div><div class="v">${tok(open.reduce((t, d) => t + Number(d.amount), 0))}</div><div class="k">${open.length} open · ${open.filter((d) => d.status === "Disputed").length} disputed</div></div>
+    <div class="tile"><div class="k">Alerts</div><div class="v ${e.alerts.length ? "warn" : ""}">${e.alerts.length}</div><div class="k">${e.alerts.filter((a) => a.freezeTx).length} auto-freezes</div></div>`);
+
+  renderAgents(agents, status, e.events, now, deals);
+  if (form() && !prefilled && agents.length) {
+    const wanted = new URLSearchParams(location.search).get("agent");
+    fillForm(wanted || (paying[0] || agents[0]).agent);
+    prefilled = true;
+  }
+  renderAlerts(e.alerts);
+  renderSpends(spends, symbol);
+  renderDeals(deals, now, s.escrow);
+  renderPolicy(e.events.filter((x) => x.kind !== "spend" && x.kind !== "deal"));
+}
+
+/** " · holds 98 XLM" from the account's balances. */
+const held = (s) => {
+  const list = (s.balances || []).filter((b) => Number(b.amount) > 0);
+  return list.length ? ` · holds ${list.map((b) => `${tok(b.amount)} ${esc(b.symbol)}`).join(" + ")}` : " · holds nothing yet";
+};
+
+function renderDeals(deals, now, cfg) {
+  const el = $("deals");
+  if (!el || el.querySelector("[data-armed]")) return;
+  const closed = deals.filter((d) => d.status === "Released" || d.status === "Refunded");
+  put("escrow-sum", cfg
+    ? `${deals.length} deal${deals.length === 1 ? "" : "s"}, ${closed.length} settled. Judge <span class="mono" title="${esc(cfg.judge)}">${short(cfg.judge)}</span>, ${esc(cfg.window_secs)}s to complain, escrow contract <a class="mono" target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/contract/${esc(cfg.contract)}">${short(cfg.contract)} ↗</a>.`
+    : "Escrow is not set up for this account.");
+  el.innerHTML = deals.length
+    ? table("<th>Deal</th><th>Agent</th><th>Merchant</th><th class=\"num\">Amount</th><th>Status</th><th>Deadline / outcome</th><th>Transactions</th><th></th>",
+      newest(deals, el).map((d) => {
+        const last = d.history[d.history.length - 1];
+        const outcome = d.status === "Held" ? `complaints close ${untilDeadline(d.releaseAt, now / 1000)}`
+          : d.status === "Disputed" ? "waiting for the judge" : esc(DEAL_OUTCOME[last.action] || last.action);
+        const txs = d.history.map((h) => `${esc(h.action)} ${txLink(h.tx)}`).join("<br>");
+        const acts = d.status === "Held"
+          ? `<button type="button" data-deal-accept="${esc(d.id)}">Accept</button>${d.releaseAt > now / 1000 ? `<button type="button" class="danger" data-deal-dispute="${esc(d.id)}">Dispute</button>` : ""}`
+          : d.status === "Disputed" ? `<button type="button" data-deal-accept="${esc(d.id)}" title="Withdraw the complaint and pay the merchant">Accept anyway</button>` : "";
+        return `<tr><td>#${esc(d.id)}</td><td class="mono">${short(d.agent)}</td><td class="mono">${short(d.merchant)}</td><td class="num">${tok(d.amount)}</td>
+          <td><span class="pill ${DEAL_PILL[d.status]}">${esc(d.status)}</span></td><td>${outcome}</td><td class="mono">${txs}</td><td class="acts">${acts}</td></tr>`;
+      }).join(""))
+    : `<div class="empty">No escrow deals yet. ${howToPay("<span class=\"mono\">stellar revoke pay --escrow &lt;url&gt;</span>")}</div>`;
+}
+
+function renderAgents(agents, status, events, now, deals = []) {
+  const el = $("agents");
+  // Re-rendering would reset a Revoke button that is waiting for its second click.
+  if (!el || el.querySelector("[data-armed]")) return;
+  const compact = el.dataset.view === "compact";
+  if (!agents.length) {
+    el.innerHTML = `<div class="empty">No agents yet.${compact ? "" : " Give one an allowance below."}</div>`;
+    return;
+  }
+  const rows = agents.map((a) => {
+    const st = status(a);
+    const g = a.grant;
+    const disputes = deals.filter((d) => d.agent === a.agent && d.history.some((h) => h.action === "disputed")).length;
+    const pill = `<span class="pill ${PILL[st]}">${LABEL[st]}</span>${disputes && !compact ? `<div class="k">${disputes} escrow dispute${disputes === 1 ? "" : "s"}</div>` : ""}`;
+    const who = `<span class="mono" title="${esc(a.agent)}">${short(a.agent)}</span>`;
+    if (!g) {
+      return compact
+        ? `<tr><td>${who}</td><td>${pill}</td><td colspan="2" class="muted">No allowance</td></tr>`
+        : `<tr><td>${who}</td><td>${pill}</td><td colspan="5" class="muted">No allowance</td><td class="acts"><button type="button" data-edit="${esc(a.agent)}">Give an allowance</button></td></tr>`;
+    }
+    const pct = Math.min(100, (Number(a.spent) / Number(g.daily_budget)) * 100);
+    const spent = `${tok(a.spent)} / ${tok(g.daily_budget)}<div class="bar"><i style="width:${pct}%"></i></div>`;
+    const expires = new Date(Number(g.expires_at) * 1000).toLocaleDateString();
+    if (compact) return `<tr><td>${who}</td><td>${pill}</td><td>${spent}</td><td>${expires}</td></tr>`;
+    const merchants = g.merchants
+      .map(([m, cap]) => `<span title="${esc(m)}">${short(m)}</span> · ${tok(spentTodayAt(events, a.agent, m, now))} / ${tok(cap)}`)
+      .join("<br>");
+    return `<tr><td>${who}</td><td>${pill}</td><td>${spent}</td><td class="num">${tok(g.per_call_cap)}</td>
+      <td>${Number(g.max_calls) ? `${g.max_calls} per ${esc(g.window_secs)}s` : `<span class="muted">none</span>`}</td>
+      <td class="mono">${merchants}</td><td>${expires}</td>
+      <td class="acts"><button type="button" data-edit="${esc(a.agent)}">Edit</button><button type="button" class="danger" data-revoke="${esc(a.agent)}">Revoke</button></td></tr>`;
+  }).join("");
+  el.innerHTML = compact
+    ? table("<th>Agent</th><th>Status</th><th>Spent today</th><th>Expires</th>", rows, "compact")
+    : table("<th>Agent</th><th>Status</th><th>Spent today</th><th class=\"num\">Per payment</th><th>Rate limit</th><th>Merchants · today / cap</th><th>Expires</th><th></th>", rows);
+}
+
+function renderAlerts(alerts) {
+  const el = $("alerts");
+  if (!el) return;
+  el.innerHTML = alerts.length
+    ? table("<th>When</th><th>Rule</th><th>What</th><th>Action</th>", newest(alerts, el).map((a) =>
+      `<tr><td>${when(a.at)}</td><td><span class="pill warn">${esc(a.rule)}</span></td><td>${esc(a.message)}</td><td>${
+        a.freezeTx ? `Auto-frozen ${txLink(a.freezeTx)}` : a.freezeError ? `<span class="bad">freeze failed</span>` : a.note ? esc(a.note) : "alert only"}</td></tr>`).join(""))
+    : `<div class="empty">No unusual spending detected.</div>`;
+}
+
+function renderSpends(spends, symbol) {
+  const total = spends.reduce((t, x) => t + Number(x.data.amount), 0);
+  put("spends-sum", `${spends.length} payment${spends.length === 1 ? "" : "s"} indexed, ${tok(total)} ${symbol} in total. Amounts are in ${symbol}.`);
+  const el = $("spends");
+  if (!el) return;
+  el.innerHTML = spends.length
+    ? table("<th>When</th><th>Rail</th><th>Agent</th><th>Merchant</th><th class=\"num\">Amount</th><th class=\"num\">Agent's day total</th><th>Tx</th>", newest(spends, el).map((x) =>
+      `<tr><td>${when(x.at)}</td><td><span class="pill ${x.rail === "x402" ? "ok" : x.rail === "escrow" ? "info" : "muted"}">${esc(x.rail)}</span></td><td class="mono">${short(x.topics[0])}</td><td class="mono">${short(x.topics[1])}</td><td class="num">${tok(x.data.amount)}</td><td class="num">${tok(x.data.day_total)}</td><td>${txLink(x.tx)}</td></tr>`).join(""))
+    : `<div class="empty">No payments yet. ${howToPay("<span class=\"mono\">stellar revoke pay &lt;url&gt;</span>")}</div>`;
+}
+
+function renderPolicy(events) {
+  const el = $("admin");
+  if (!el) return;
+  el.innerHTML = events.length
+    ? table("<th>When</th><th>Event</th><th>Detail</th><th>Tx</th>", newest(events, el).map((x) =>
+      `<tr><td>${when(x.at)}</td><td>${esc(x.kind)}</td><td class="mono">${esc(adminDetail(x))}</td><td>${txLink(x.tx)}</td></tr>`).join(""))
+    : `<div class="empty">None yet.</div>`;
+}
+
+async function refresh() {
+  let s, e;
+  try {
+    [s, e] = await Promise.all(["/api/state", "/api/events"].map((u) => fetch(api(u)).then((r) => r.json())));
+  } catch {
+    put("status", `<span class="dot bad"></span><b class="bad">Offline</b>`);
+    put("tiles", `<div class="tile"><div class="k">Explorer API unreachable</div><div class="k">Start it with <span class="mono">npm run explorer</span></div></div>`);
+    return;
+  }
+  if (s.noAccount) {
+    put("status", `<span class="dot"></span><b>No account</b>`);
+    put("tiles", `<div class="tile"><div class="k">No Revoke account yet</div><div class="v"><a href="/console/create.html">Create one →</a></div><div class="k">With your wallet, in a few steps</div></div>`);
+    // Every page: say so, and switch off the owner forms until there is an account.
+    put("account-pick", `No Revoke account on this console yet. <a href="/console/create.html">Create one with your wallet →</a>`);
+    document.querySelectorAll("#grant button, #money button, #freeze, #unfreeze").forEach((b) => (b.disabled = true));
+    return;
+  }
+  if (s.error) {
+    put("status", `<span class="dot bad"></span><b class="bad">Error</b>`);
+    put("tiles", `<div class="tile"><div class="k">The explorer could not read the account</div><div class="k">${esc(s.error)}</div></div>`);
+    return;
+  }
+  last = { s, e };
+  renderWallet();
+  renderAccountPick();
+  try {
+    render(s, e);
+  } catch (err) {
+    console.error("console render failed", err);
+  }
+}
+
+// ---------- wiring ----------
+async function copy(btn) {
+  const text = btn.dataset.copy ?? $(btn.dataset.copyFrom)?.textContent ?? "";
+  try {
+    await navigator.clipboard.writeText(text);
+    btn.textContent = "Copied";
+  } catch {
+    btn.textContent = "Select it";
+  }
+  setTimeout(() => (btn.textContent = "Copy"), 1500);
+}
+
+// Move money (Overview): fund from the owner's wallet, or take money out.
+const money = $("money");
+if (money) {
+  money.onsubmit = (ev) => ev.preventDefault();
+  const amount = () => Number(money.amount.value);
+  const moveMoney = (action) => {
+    if (!(amount() > 0)) return toast(`<span class="bad">Enter an amount above 0.</span>`, true);
+    owner(action, { amount: money.amount.value, token: money.token.value });
+  };
+  $("fund").onclick = () => moveMoney("fund");
+  const out = $("withdraw");
+  out.onclick = () => confirmClick(out, () => moveMoney("withdraw"));
+}
+fillTokens();
+
+const freezeBtn = $("freeze");
+if (freezeBtn) freezeBtn.onclick = () => confirmClick(freezeBtn, () => owner("freeze"));
+const unfreezeBtn = $("unfreeze");
+if (unfreezeBtn) unfreezeBtn.onclick = () => owner("unfreeze");
+const grantForm = form();
+if (grantForm) {
+  grantForm.onsubmit = submitGrant;
+  grantForm.addEventListener("input", preview);
+  grantForm.addEventListener("reset", () => setTimeout(() => { put("form-problems", ""); preview(); }));
+  preview();
+}
+document.addEventListener("click", (ev) => {
+  const accept = ev.target.closest("[data-deal-accept]");
+  if (accept) return confirmClick(accept, () => owner("escrow_accept", { id: accept.dataset.dealAccept }));
+  const dispute = ev.target.closest("[data-deal-dispute]");
+  if (dispute) return confirmClick(dispute, () => owner("escrow_dispute", { id: dispute.dataset.dealDispute }));
+  const revoke = ev.target.closest("[data-revoke]");
+  if (revoke) return confirmClick(revoke, () => owner("revoke", { agent: revoke.dataset.revoke }));
+  const edit = ev.target.closest("[data-edit]");
+  if (edit) return fillForm(edit.dataset.edit, true);
+  const c = ev.target.closest("[data-copy], [data-copy-from]");
+  if (c) return copy(c);
+  if (ev.target.closest(".toast-x")) toast("");
+  const w = ev.target.closest("[data-wallet]");
+  if (w) return w.dataset.wallet === "connect" ? connectWallet() : disconnectWallet();
+});
+
+/** Follow account switches made inside the wallet. */
+async function followWallet() {
+  if (!wallet) return;
+  try {
+    const address = await wallet.w.address();
+    if (!wallet) return;
+    if (!address) {
+      wallet = null;
+      renderWallet();
+    } else if (address !== wallet.address) {
+      wallet = { ...wallet, address };
+      renderWallet();
+      loadOwned();
+      toast(`Your wallet switched to ${short(address)} (${esc(walletRole(address) || "checking")}).`);
+    }
+  } catch {}
+}
+
+carryAccount();
+renderWallet();
+if (remembered()) connectWallet(true);
+refresh();
+setInterval(() => {
+  refresh();
+  followWallet();
+}, 5000);
