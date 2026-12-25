@@ -226,7 +226,7 @@ function render() {
       <label>Window (seconds)<input name="window" type="number" step="1" min="1" max="86400" value="60"></label>
       <label>Days valid<input name="days" type="number" step="1" min="1" value="30"></label>
       <label>Token<select name="token">${tokenOptions(state?.agents?.find((a) => a.grant)?.grant.token || cfg.tokens[0]?.contract)}</select></label>
-      <label class="wide"><span>Merchants, one per line as <span class="mono">G…:daily cap</span></span><textarea name="merchants" spellcheck="false">${esc(cfg.merchants.map((m) => `${m.address}:5`).join("\n"))}</textarea><small>${cfg.merchants.length ? `Filled in: this demo's ${cfg.merchants.map((m) => esc(m.name)).join(" and ")}, 5 a day each.` : "Payments to any other address are refused."}</small></label>
+      <label class="wide"><span>Merchants, one per line as <span class="mono">G…:daily cap</span></span><textarea name="merchants" spellcheck="false">${esc(cfg.merchants.map((m) => `${m.address}:5`).join("\n"))}</textarea><small>${cfg.merchants.length ? `Filled in: ${cfg.merchants.map((m) => esc(m.name)).join(" and ")} from this console's setup, 5 a day each.` : "Payments to any other address are refused."}</small></label>
       <p class="summary wide" data-summary aria-live="polite"></p>
       <div class="problems wide" data-problems role="alert"></div>
       <div class="wide row"><button type="submit" class="primary"${s.create ? disabled() : " disabled"}>Save allowance</button></div>

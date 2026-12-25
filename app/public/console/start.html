@@ -53,13 +53,13 @@
 
     <h3 id="owner"><svg aria-hidden="true"><use href="#spark"/></svg>As the owner</h3>
     <ol class="do">
-      <li><b>Create and fund the account</b>, one of two ways. <b>With your wallet:</b> open <a href="/console/create.html">Create account</a>, connect Varial and follow the steps: test XLM, create the account, add money, turn on escrow, give your agent an allowance. You approve each transaction in the wallet; no Rust, Stellar CLI or key import is needed (the page runs on this local console). <b>For the full local demo:</b> run <code>npm run setup</code> once. It creates the keys, deploys the demo account on testnet, puts 100 XLM in it and gives the demo agent a first allowance. Either way the money stays in the account; the agent never holds it.</li>
-      <li><b>Sign in with your wallet.</b> Install <a target="_blank" rel="noopener" href="https://varialwallet.com/">Varial</a> (the Stellar Development Foundation's browser wallet, formerly Freighter), add the owner account to it, switch it to <b>Testnet</b> and press <b>Connect wallet</b> at the top of this page. Every grant, revoke, freeze and unfreeze then opens the wallet for you to approve, and the explorer only relays the signed transaction. An account you made on the Create page is already owned by your wallet. For the demo account, the owner is the key <code>npm run setup</code> created; import its secret from <span class="mono">app/.env</span> into the wallet yourself and never paste it anywhere else. Without a wallet connected, the local demo signs with that key itself, for the demo account only.</li>
+      <li><b>Create and fund the account</b>, one of two ways. <b>With your wallet:</b> open <a href="/console/create.html">Create account</a>, connect Varial and follow the steps: test XLM, create the account, add money, turn on escrow, give your agent an allowance. You approve each transaction in the wallet; no Rust, Stellar CLI or key import is needed (the page runs on this local console). <b>For a full local setup:</b> run <code>npm run setup</code> once. It creates the keys, deploys an account on testnet (the shared test account that <b>Try as demo</b> opens on this console), puts 100 XLM in it and gives a test agent a first allowance. Either way the money stays in the account; the agent never holds it.</li>
+      <li><b>Sign in with your wallet.</b> Install <a target="_blank" rel="noopener" href="https://varialwallet.com/">Varial</a> (the Stellar Development Foundation's browser wallet, formerly Freighter), add the owner account to it, switch it to <b>Testnet</b> and press <b>Connect wallet</b> at the top of this page. Every grant, revoke, freeze and unfreeze then opens the wallet for you to approve, and the explorer only relays the signed transaction. An account you made on the Create page is already owned by your wallet. For the account <code>npm run setup</code> made, the owner is the key it created; import its secret from <span class="mono">app/.env</span> into the wallet yourself and never paste it anywhere else. Without a wallet connected, this console signs with that key itself, for that account only (<b>Try as demo</b>).</li>
       <li><b>Give each agent an allowance</b> on the <a href="/console/agents.html">Agents</a> page: a daily budget, a cap per payment, a rate limit, the merchants it may pay and how long it lasts.</li>
       <li><b>Watch it</b> on the <a href="/console/">Overview</a> and <a href="/console/activity.html">Activity</a> pages: every payment, today's spending against the budget, and alerts. A sudden burst of payments freezes the account by itself.</li>
       <li><b>Stop it</b> with <b>Freeze all agents</b> on the Overview, or <b>Revoke</b> on the Agents page. The agent's next payment is refused.</li>
-      <li><b>Settle escrow deals</b> on the <a href="/console/activity.html#escrow">Activity</a> page. When the agent pays into escrow, the money waits there until the agent checks the answer. You can <b>Accept</b> a deal (pay the merchant now) or <b>Dispute</b> it before its deadline, and the judge set for the account decides. Disputed deals can still be accepted. For the demo account, also from the terminal: <code>stellar revoke deals</code>, <code>stellar revoke accept 4</code>, <code>stellar revoke dispute 4</code>.</li>
-      <li><b>Move money</b> in or out on the <a href="/console/">Overview</a> with your wallet (<b>Add money</b>, <b>Take out</b>; taking out asks the wallet twice: once to authorize the account, once for the transaction). For the demo account, also from the command line: <code>stellar revoke fund 10</code> or <code>stellar revoke withdraw 10</code>.</li>
+      <li><b>Settle escrow deals</b> on the <a href="/console/activity.html#escrow">Activity</a> page. When the agent pays into escrow, the money waits there until the agent checks the answer. You can <b>Accept</b> a deal (pay the merchant now) or <b>Dispute</b> it before its deadline, and the judge set for the account decides. Disputed deals can still be accepted. For the account in <span class="mono">app/.env</span>, also from the terminal: <code>stellar revoke deals</code>, <code>stellar revoke accept 4</code>, <code>stellar revoke dispute 4</code>.</li>
+      <li><b>Move money</b> in or out on the <a href="/console/">Overview</a> with your wallet (<b>Add money</b>, <b>Take out</b>; taking out asks the wallet twice: once to authorize the account, once for the transaction). For the account in <span class="mono">app/.env</span>, also from the command line: <code>stellar revoke fund 10</code> or <code>stellar revoke withdraw 10</code>.</li>
     </ol>
 
     <h3 id="developer"><svg aria-hidden="true"><use href="#spark"/></svg>As an agent developer</h3>
@@ -67,7 +67,7 @@
     <div class="codebox"><pre><code id="code-pay">import { payingFetch } from &quot;./src/pay.mjs&quot;;
 
 // Reads REVOKE_CONTRACT (the account) and AGENT_SECRET (the agent&#x27;s key)
-// from the environment; in this repository, app/.env fills them for the demo.
+// from the environment; in this repository, npm run setup writes them to app/.env.
 // It pays in XLM; for an allowance in USDC, set TOKEN_CONTRACT to its C… address.
 const pay = payingFetch();
 
@@ -164,7 +164,7 @@ stellar revoke judge &lt;id&gt; refund|pay       Judge (JUDGE_SECRET): decide a 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
 <footer class="wrap app-foot">
-  <span>Stellar testnet. With <b>Connect wallet</b>, the owner signs each action in their Varial wallet. Without a wallet, this local demo signs them with the owner key in <span class="mono">app/.env</span>, for the demo account only.</span>
+  <span>Stellar testnet. With <b>Connect wallet</b>, the owner signs each action in their Varial wallet. Without it, this console signs only for the shared test account in <b>Try as demo</b>, and only with the key in its own <span class="mono">app/.env</span>; your own accounts always need your wallet.</span>
   <span>Account <span data-contract>…</span> · <a href="/">Back to the site</a></span>
 </footer>
 </body>
