@@ -5,7 +5,8 @@
   const short = (a) => (a ? `${a.slice(0, 6)}…${a.slice(-4)}` : "");
 
   // The live line follows the shared test account that "Try as demo" opens:
-  // app/.env's account, or on a fresh clone this project's own account.
+  // app/.env's account; on the live site, the account its agent pays from;
+  // or else, on a fresh clone, this project's own shared account.
   const live = document.getElementById("live");
   let tryAccount = "";
   async function status() {
@@ -32,6 +33,28 @@
     status();
     setInterval(status, 10000);
   }
+
+  // Live payments, on a console that makes them (the live site): its agent
+  // pays a test merchant through x402, and the contract approves or refuses.
+  const liveTry = document.getElementById("live-try");
+  if (liveTry) (async () => {
+    const c = await fetch("/api/config").then((r) => r.json()).catch(() => ({}));
+    if (!c.live) return;
+    const { livePay, resultHtml } = await import("/live.js");
+    const out = document.getElementById("live-try-out");
+    liveTry.hidden = false;
+    liveTry.addEventListener("click", async (ev) => {
+      const b = ev.target.closest("[data-live-pay]");
+      if (!b) return;
+      const all = liveTry.querySelectorAll("[data-live-pay]");
+      all.forEach((x) => (x.disabled = true));
+      out.innerHTML = `<span class="muted">Paying: about 10 seconds on testnet…</span>`;
+      const r = await livePay(b.dataset.livePay);
+      out.innerHTML = `${resultHtml(r)} · <a href="/console/?try=1">see it in the console →</a>`;
+      all.forEach((x) => (x.disabled = false));
+      if (live) status();
+    });
+  })();
 
   const tabs = [...document.querySelectorAll('[role="tab"]')];
   function selectTab(t) {

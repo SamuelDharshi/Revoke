@@ -2,6 +2,7 @@
 // of the containers below; every renderer skips the ones that are missing.
 import { DEAL_OUTCOME, adminDetail, agentStatus, allowanceSummary, checkAllowance, dealsFrom, esc, isAccountId, merchantLabel, short, spentTodayAt, tok, units, untilDeadline, withAccount } from "/console-lib.js";
 import { TESTNET, walletById } from "/wallet.js";
+import { itemLabel, livePay, resultHtml } from "/live.js";
 
 const $ = (id) => document.getElementById(id);
 const put = (id, html) => {
@@ -551,6 +552,46 @@ async function refresh() {
   } catch (err) {
     console.error("console render failed", err);
   }
+  renderLive();
+}
+
+// ---------- live payments (only on the live site's own account) ----------
+const LIVE_LOG = "revoke-live-log";
+const liveLog = () => {
+  try { return JSON.parse(sessionStorage.getItem(LIVE_LOG) || "[]"); } catch { return []; }
+};
+let livePaying = false;
+async function renderLive() {
+  const box = $("live-pay");
+  if (!box) return;
+  const c = await config;
+  const on = Boolean(c.live && account === c.live.account);
+  box.hidden = !on;
+  if (!on) return;
+  if (!box.dataset.ready) {
+    box.dataset.ready = "1";
+    const cities = Object.entries(c.live.cities || {}).map(([k, n]) => `<option value="${esc(k)}">${esc(n)}</option>`).join("");
+    const refusals = c.live.items.filter((it) => it.expect);
+    put("live-items", c.live.items.map((it) =>
+      `<button type="button" data-live-pay="${esc(it.id)}"${it.expect ? "" : ' class="primary"'}>${esc(itemLabel(it))}</button>` +
+      (it.id === "weather" && cities ? `<label class="live-city">in <select id="live-city" aria-label="City for the weather">${cities}</select></label>` : "")).join("") +
+      (refusals.length ? `<p class="muted live-note">Expect the “Try” ones to be refused: ${refusals.map((it) => `the ${esc(it.name.toLowerCase())} because it is ${esc(it.expect.replace(/^Merchant C is /, ""))}`).join("; ")}.</p>` : ""));
+  }
+  if (!livePaying) put("live-log", liveLog().map((x) => `<li><span class="muted">${esc(new Date(x.at).toLocaleTimeString())}</span> ${resultHtml(x.r)}</li>`).join(""));
+  document.querySelectorAll("[data-live-pay]").forEach((b) => (b.disabled = livePaying));
+}
+async function runLive(id) {
+  if (livePaying) return;
+  livePaying = true;
+  document.querySelectorAll("[data-live-pay]").forEach((b) => (b.disabled = true));
+  const li = document.createElement("li");
+  li.innerHTML = `<span class="muted">Paying: the agent signs, the facilitator settles, and Stellar confirms in about 10 seconds…</span>`;
+  $("live-log")?.prepend(li);
+  const r = await livePay(id, $("live-city")?.value);
+  sessionStorage.setItem(LIVE_LOG, JSON.stringify([{ at: Date.now(), r }, ...liveLog()].slice(0, 8)));
+  livePaying = false;
+  await renderLive();
+  refresh();
 }
 
 // ---------- wiring ----------
@@ -592,6 +633,8 @@ if (grantForm) {
   preview();
 }
 document.addEventListener("click", (ev) => {
+  const lp = ev.target.closest("[data-live-pay]");
+  if (lp) return runLive(lp.dataset.livePay);
   const accept = ev.target.closest("[data-deal-accept]");
   if (accept) return canSign("escrow_accept") && confirmClick(accept, () => owner("escrow_accept", { id: accept.dataset.dealAccept }));
   const dispute = ev.target.closest("[data-deal-dispute]");

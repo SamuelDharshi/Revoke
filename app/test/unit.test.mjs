@@ -442,8 +442,9 @@ test(".env lines: settings pasted with their comments still load", () => {
   assert.deepEqual(parseEnvLine("ESCROW_RELAY= # none"), ["ESCROW_RELAY", ""]);
 });
 
-// ---- the live site's shop (src/shop.mjs) ----
+// ---- the live site's shop (src/shop.mjs) and its result lines (public/live.js) ----
 const shopMod = await import("../src/shop.mjs");
+const live = await import("../public/live.js");
 
 test("shop: every item is an x402 route paid in XLM to its merchant, at its price in stroops", () => {
   const routes = shopMod.shopRoutes();
@@ -490,4 +491,18 @@ test("shop: the headline is the top Hacker News story, with a note when it does 
   assert.equal(h.points, 12);
   const down = await shopMod.headline(async () => { throw new Error("timeout"); });
   assert.match(down.note, /Hacker News did not answer \(timeout\)/);
+});
+
+test("live: a result line says what happened, escapes outside text, and links only web addresses", () => {
+  const item = { id: "headline", merchant: "Merchant B", price: "0.2", name: "Top Hacker News story" };
+  const ok = live.resultHtml({ ok: true, item, tx: "ab".repeat(32), secs: 12, body: { title: "<img src=x onerror=alert(1)>", url: "javascript:alert(1)", points: 5 } });
+  assert.match(ok, /Paid 0\.2 XLM to Merchant B<\/span> in 12s/);
+  assert.match(ok, /stellar\.expert\/explorer\/testnet\/tx\/abab/);
+  assert.ok(!ok.includes("<img"), "the story title is escaped");
+  assert.ok(!ok.includes("javascript:"), "a non-web link is not made a link");
+  assert.match(live.goods({ title: "A", url: "https://example.com/a", points: 1 }), /href="https:\/\/example\.com\/a"/);
+  assert.match(live.resultHtml({ ok: false, refused: true, item, error: "3 is over the 2 per-payment cap" }), /Refused by the contract<\/span>: 3 is over the 2 per-payment cap\. .*No money moved/);
+  assert.match(live.resultHtml({ ok: false, busy: true, error: "busy <now>" }), /busy &lt;now&gt;/);
+  assert.match(live.resultHtml({ ok: false, error: "x" }), /Not paid<\/span>: x\./);
+  assert.equal(live.itemLabel({ name: "Data feed", price: "0.1", merchant: "Merchant C", expect: "not allowed" }), "Try: Data feed, 0.1 XLM from Merchant C");
 });

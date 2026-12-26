@@ -88,6 +88,14 @@
         <a class="btn btn-lime" href="/console/?try=1">Try as demo</a>
         <a class="btn btn-line" href="/console/create.html">Create your account</a>
       </div>
+      <div class="live-try" id="live-try" hidden>
+        <p>Or make this site's agent pay now. Real transactions on Stellar testnet; the contract decides:</p>
+        <div class="btn-row">
+          <button type="button" class="btn btn-sm btn-lime" data-live-pay="weather">Buy the weather · 0.1 XLM</button>
+          <button type="button" class="btn btn-sm btn-line" data-live-pay="data">Pay a merchant it may not pay</button>
+        </div>
+        <p class="live-try-out" id="live-try-out" aria-live="polite"></p>
+      </div>
       <ul class="chips" aria-label="Built on">
         <li><svg aria-hidden="true"><use href="#spark"/></svg>Stellar testnet</li>
         <li><svg aria-hidden="true"><use href="#spark"/></svg>Soroban</li>
