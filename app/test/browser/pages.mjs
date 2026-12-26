@@ -58,6 +58,10 @@ try {
       } else if (name === "create") {
         check(await js("/Testnet/.test(document.getElementById('status')?.innerText || '')"), `${view} create: network pill in the header`);
         check(await js("document.querySelectorAll('ol.wizard > li.step').length === 7 && !!document.querySelector('#step-wallet [data-act=connect]')"), `${view} create: 7 steps, Connect wallet offered`);
+        // The allowance starts with merchants A and B (app/.env's, or the live shop's), never an empty box.
+        const box = "document.querySelector('[data-form=agent] textarea[name=merchants]')";
+        check(await js(`(${box}?.value || '').split('\\n').filter((l) => /^G[A-Z2-7]{55}:5$/.test(l.trim())).length === 2`), `${view} create: Merchants box filled in with two merchants`, await js(`${box}?.value || '(empty)'`));
+        check(await js(`/^Filled in: Merchant A and Merchant B/.test(${box}?.closest('label')?.querySelector('small')?.textContent || '')`), `${view} create: says which merchants are filled in`, await js(`${box}?.closest('label')?.querySelector('small')?.textContent || '(none)'`));
       } else {
         check(await js("/Active|Frozen/.test(document.getElementById('status').innerText)"), `${view} ${name}: status pill in the header`);
         check(await js("document.querySelector('.nav-links a[aria-current=page]')?.offsetParent !== null"), `${view} ${name}: page nav visible, current page marked`);

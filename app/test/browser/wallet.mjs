@@ -4,8 +4,9 @@
 // so nothing is signed or sent. The fake connects as the shared test account's
 // real owner address (read from the console), so the console treats it as the
 // owner: not installed, wrong network, connect, Freeze and Grant through the
-// wallet, reconnecting on reload, switching accounts in the wallet,
-// disconnecting, opening the account a wallet owns, and the phone header.
+// wallet, Take out refused the way Varial refuses it, reconnecting on reload,
+// switching accounts in the wallet, disconnecting, opening the account a
+// wallet owns, and the phone header.
 //
 //   node test/browser/wallet.mjs [base-url]      (default http://localhost:4000)
 import { consoleInfo, launch, reporter, sleep } from "./cdp.mjs";
@@ -36,6 +37,9 @@ try {
         : { network: "PUBLIC", networkPassphrase: "Public Global Stellar Network ; September 2015" },
       disconnect: async () => { sessionStorage.setItem("fake-allowed", "0"); log("disconnect"); return {}; },
       signTransaction: async (xdr, opts) => { log({ sign: xdr, opts }); return { signedTxXdr: "SIGNED:" + xdr, signerAddress: opts.address }; },
+      // Varial signs authorizations only for its own address, so it refuses a
+      // withdrawal's, which is for the account: answer the way it does.
+      signAuthEntry: async (preimage, opts) => { log({ auth: preimage, opts }); return { error: { message: "Signing this authorization is not possible at the moment." } }; },
     };
   })();`;
   let vendorLoads = 0;
@@ -47,7 +51,9 @@ try {
       return { body: FAKE, type: "text/javascript" };
     },
   });
-  page.reply = (path) => (path === "/api/wallet/prepare" ? { xdr: "UNSIGNED", networkPassphrase: "Test SDF Network ; September 2015" } : { tx: "cd".repeat(32) });
+  page.reply = (path) => (path === "/api/wallet/prepare" ? { xdr: "UNSIGNED", networkPassphrase: "Test SDF Network ; September 2015" }
+    : path === "/api/wallet/withdraw/prepare" ? { id: "test", preimage: "AAAA", networkPassphrase: "Test SDF Network ; September 2015" }
+      : { tx: "cd".repeat(32) });
   const { js, until } = page;
   const go = async (path) => {
     await page.go(base + path);
@@ -103,6 +109,18 @@ try {
   check(sub && sub.body.xdr === "SIGNED:UNSIGNED", "freeze: the signed transaction is relayed", JSON.stringify(sub));
   check(!calls.some((c) => c.path.startsWith("/api/owner/")), "freeze: no server-key route used");
   check((await toast()).includes("signed in your wallet"), "freeze: toast says signed in your wallet");
+
+  // 5b. Take out: the wallet refuses the account's authorization, as Varial does.
+  // The console says so, and sends nothing.
+  calls.length = 0;
+  await js(`(() => { const f = document.getElementById("money"); f.amount.value = "1"; })()`);
+  await js(`document.getElementById("withdraw").click()`);
+  await js(`document.getElementById("withdraw").click()`);
+  check(await until(`document.getElementById("toast").innerText.includes("did not sign")`), "take out refused: says the wallet did not sign", await toast());
+  check((await toast()).includes("nothing was sent") && (await toast()).includes("money stays in the account"), "take out refused: says nothing was sent and the money stays", await toast());
+  const auth = (await fakeLog()).find((x) => x.auth);
+  check(auth && auth.auth === "AAAA" && auth.opts.address === OWNER, "take out refused: the wallet was asked to sign the account's authorization", JSON.stringify(auth));
+  check(calls.some((c) => c.path === "/api/wallet/withdraw/prepare") && !calls.some((c) => /\/(finish|submit)$/.test(c.path) || c.path.startsWith("/api/owner/")), "take out refused: nothing finished, submitted or signed by a server key", JSON.stringify(calls.map((c) => c.path)));
 
   // 6. A reload reconnects without a prompt.
   const asked = (await fakeLog()).filter((x) => x === "requestAccess").length;

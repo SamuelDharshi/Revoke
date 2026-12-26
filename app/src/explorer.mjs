@@ -26,7 +26,7 @@ import {
   ACCOUNT_WASM_HASH, DEFAULT_JUDGE, ESCROW_CONTRACT, LIVE_ACCOUNT, LIVE_AGENT, LIVE_FACILITATOR, LIVE_START_LEDGER, LIVE_WATCHER, PASSPHRASE, ROOT, TOKEN_SYMBOL,
   TRY_ACCOUNT, TRY_AGENT, TRY_FACILITATOR, TRY_MERCHANTS, TRY_START_LEDGER, fromUnits, hostedKey, key, knownTokens, optional, publicKeyOf, server, symbolOf,
 } from "./config.mjs";
-import { CITIES, catalog, liveOn, livePay, mountShop, shopFacilitator } from "./shop.mjs";
+import { CITIES, catalog, liveOn, livePay, mountShop, shopFacilitator, shopOn } from "./shop.mjs";
 import { findBursts, recentSpends } from "./watch.mjs";
 import { buildGrant, fund as fundAsOwner, send, withdraw as withdrawAsOwner } from "./revokeClient.mjs";
 import { getDeal, relay } from "./escrow.mjs";
@@ -427,6 +427,20 @@ app.get("/vendor/stellar-sdk.js", (_req, res) => res.sendFile(join(ROOT, "node_m
 // The live site's test shop (src/shop.mjs): x402 routes under /shop, only when its keys are set.
 mountShop(app);
 
+/**
+ * The merchants a new allowance starts with: app/.env's local merchants A and B,
+ * or else, where this site runs the test shop (src/shop.mjs), the two shop
+ * merchants the live account's agent may pay. Merchant C stays out on purpose.
+ */
+function startMerchants() {
+  const local = [["Merchant A", "merchant_a"], ["Merchant B", "merchant_b"]]
+    .map(([name, role]) => ({ name, address: publicKeyOf(role) })).filter((m) => m.address);
+  if (local.length) return { merchants: local, merchantsFrom: "env" };
+  if (!shopOn) return { merchants: [], merchantsFrom: null };
+  const [a, b] = Object.keys(TRY_MERCHANTS);
+  return { merchants: [{ name: "Merchant A", address: a }, { name: "Merchant B", address: b }], merchantsFrom: "shop" };
+}
+
 /** Public settings the console pages need. */
 app.get("/api/config", (_req, res) => json(res, {
   network: "testnet",
@@ -445,9 +459,8 @@ app.get("/api/config", (_req, res) => json(res, {
   // Live payments from LIVE_ACCOUNT's agent (src/shop.mjs), when this console makes them.
   live: liveOn ? { account: LIVE_ACCOUNT, agent: LIVE_AGENT, items: catalog(), cities: Object.fromEntries(Object.entries(CITIES).map(([k, [name]]) => [k, name])) } : null,
   trySigning: Boolean(envAccount && process.env.OWNER_SECRET),
-  // The local merchants from app/.env, to fill in a new allowance.
-  merchants: [["Merchant A", "merchant_a"], ["Merchant B", "merchant_b"]]
-    .map(([name, role]) => ({ name, address: publicKeyOf(role) })).filter((m) => m.address),
+  // The merchants to fill in a new allowance, and where they come from ("env" or "shop").
+  ...startMerchants(),
   // Names for the test merchants this console knows (app/.env's, and the
   // shared test account's), shown in place of bare addresses.
   merchantNames: {

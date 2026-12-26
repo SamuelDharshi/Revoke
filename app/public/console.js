@@ -273,7 +273,15 @@ async function signedByWallet(action, body) {
     // Two signatures: the owner's authorization for the account, then the transaction.
     const p = await postJSON("/api/wallet/withdraw/prepare", { ...withAcct, source: wallet.address });
     toast(`<span class="muted">${wallet.w.asks === false ? "Signing the withdrawal's authorization with this browser's test key" : "Approve the withdrawal's authorization in your wallet"} (1 of 2)…</span>`, true);
-    const signature = await wallet.w.signAuthEntry(p.preimage, p.networkPassphrase, wallet.address);
+    let signature;
+    try {
+      signature = await wallet.w.signAuthEntry(p.preimage, p.networkPassphrase, wallet.address);
+    } catch (err) {
+      if (wallet.w.asks === false) throw err;
+      // The owner approves as the account's Protocol 27 delegate, so this
+      // authorization is the account's (C…). Varial signs only for its own address.
+      throw new Error(`Your wallet did not sign the withdrawal's authorization, so nothing was sent and the money stays in the account. Varial does not sign this step yet: the authorization is for the account, and Varial signs only for its own address. (The wallet said: ${err?.message || err})`);
+    }
     ({ xdr, networkPassphrase } = await postJSON("/api/wallet/withdraw/finish", { id: p.id, signature }));
   } else {
     ({ xdr, networkPassphrase } = await postJSON("/api/wallet/prepare", { ...withAcct, action, source: wallet.address }));

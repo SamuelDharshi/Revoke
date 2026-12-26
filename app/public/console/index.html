@@ -74,7 +74,7 @@
         </div>
         <h2><svg aria-hidden="true"><use href="#spark"/></svg>Move money</h2>
         <form class="card money" id="money" novalidate>
-          <p>Add money from your own address, or take it out of the account. Taking money out needs the owner's wallet to approve twice: once for the account, once for the transaction.</p>
+          <p>Add money from your own address, or take it out of the account. Taking money out needs the owner's wallet to approve twice: once for the account, once for the transaction. Varial does not sign the first approval yet (it signs only for its own address); a test key in this browser does.</p>
           <div class="row">
             <label>Amount<input name="amount" type="number" step="any" min="0" value="5"></label>
             <label>Token<select name="token" data-tokens></select></label>
