@@ -175,12 +175,18 @@ export async function launch({ patterns = [], handle } = {}) {
   };
   page.close = async () => {
     try { ws.close(); } catch {}
-    chrome.kill();
+    const exited = new Promise((r) => (chrome.exitCode !== null ? r() : chrome.once("exit", r)));
+    // On Windows, end the whole process tree while its parent still runs:
+    // killed first, the parent leaves its helpers holding the profile folder.
     if (process.platform === "win32") {
       try { execFileSync("taskkill", ["/PID", String(chrome.pid), "/T", "/F"], { stdio: "ignore" }); } catch {}
     }
-    await sleep(500);
-    try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch {}
+    chrome.kill();
+    await Promise.race([exited, sleep(3000)]);
+    // Then remove the throwaway profile, trying for up to 5 seconds.
+    for (let i = 0; i < 20 && existsSync(profile); i++) {
+      try { rmSync(profile, { recursive: true, force: true }); } catch { await sleep(250); }
+    }
   };
   return page;
 }
