@@ -1,9 +1,11 @@
 # Runs the live site's watcher. Nothing runs on Vercel between requests, so
-# this asks revoke-stellar.vercel.app to look for bursts every 5 minutes
-# (GitHub can start a scheduled run late). The minutes avoid :00 and the other
-# round marks, which GitHub says are the busiest and most often delayed or
-# dropped. It holds no secrets: the site holds the watcher key, which can
-# freeze accounts that chose it, and never spend.
+# this is set to ask revoke-stellar.vercel.app to look for bursts every 5
+# minutes. GitHub runs schedules on a best-effort basis, late or not at all:
+# it had not started this one on schedule by 26 December 2026, and the
+# README's freeze came from a run started by hand. The minutes avoid :00 and
+# the other round marks, which GitHub says are the busiest. It holds no
+# secrets: the site holds the watcher key, which can freeze accounts that
+# chose it, and never spend.
 name: watch
 on:
   schedule:

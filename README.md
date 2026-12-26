@@ -84,7 +84,7 @@ agent's ordinary key without giving it the funds.
 | **MCP server** (`npm run mcp`): `revoke_status`, `revoke_pay`, `revoke_pay_escrow`, `revoke_deal` for Claude, Cursor and other MCP clients | ✅ real testnet payments driven by the MCP SDK's own stdio client (hashes below); not yet tried inside Claude Desktop or Cursor |
 | **Standalone facilitator** (`npm run facilitator`): the standard x402 facilitator API for any merchant's `HTTPFacilitatorClient` | ✅ settled a real testnet payment over HTTP; runs on your machine, nobody hosts it |
 | npm package for agent developers: `revoke/pay`, `revoke/escrow`, `revoke/facilitator`, the `revoke-mcp` and `stellar-revoke` commands | ⚠️ `npm pack` builds it, and it installs and runs in a fresh project; not published |
-| Alerts on unusual spending with automatic freeze | ✅ guardian key freezes on a payment burst; alerts (no freeze) for the same price paid to one merchant 4 times in 30 min, and for disputes. On the hosted site, a scheduled check (GitHub Actions, set to every 5 minutes; GitHub can start it late) freezes accounts that chose the site's watcher; it froze one on testnet (hashes below) |
+| Alerts on unusual spending with automatic freeze | ✅ guardian key freezes on a payment burst; alerts (no freeze) for the same price paid to one merchant 4 times in 30 min, and for disputes. On the hosted site, the watcher freezes accounts that chose it while someone has the account open, or when a check calls `/api/watch`. That check is set to every 5 minutes on GitHub Actions, but GitHub had not started it on schedule by 26 December 15:13 UTC; the freeze below came from a run started by hand |
 | **Escrow with a judge**: the agent pays into a deal, checks the answer, then accepts or disputes; a judge settles disputes; the merchant claims after the window if nobody acts | ✅ second contract `revoke-escrow`, 15 tests, plus 10 integration tests in the account; paid end to end on testnet (hashes below) |
 | Agent checks the answer before accepting (status, JSON, required fields, freshness) | ✅ `app/src/checks.mjs` |
 | Duplicate guard: the same paid GET within 10 minutes is answered from memory instead of paying again | ✅ in the x402 client |
@@ -120,7 +120,7 @@ ran on 26 December 2026 (UTC), with the same account code as below.
 | A live payment from the site: 0.1 XLM to Merchant A for London's weather (x402) | the site's agent key on Vercel; submitted by its facilitator | [`ca84ff83…`](https://stellar.expert/explorer/testnet/tx/ca84ff83fd96700fd9a134ed6b92080cde4ba228d2212eb74e5ae33af5d531d2) |
 | Watcher proof: account [`CA5Q4EPN…`](https://stellar.expert/explorer/testnet/contract/CA5Q4EPNJZK27ZWPDQXX2QBOQ4KJ6P5JCSWWGRXA2Q2EU3IZNAXCPCHA) created through the site's Create route, so its guardian is the site's watcher; then funded and given an allowance | script-signed: a throwaway owner key stands in for a wallet | [`84eb2d87…`](https://stellar.expert/explorer/testnet/tx/84eb2d87a3739a5003a48b1037d27bdc49feae9eae2ac7ed45a5992ffd11026b), [`6a0c455b…`](https://stellar.expert/explorer/testnet/tx/6a0c455b09c28a62a81ba0955d9daac59fe895ab32d4189266fd7ca9e28e838a), [`97cdaadc…`](https://stellar.expert/explorer/testnet/tx/97cdaadcd3586f4d1436fa2db5385b27b79323e8ad6b8d68e20f07510a3abd32) |
 | Its agent pays the site's shop 3 times within 20 seconds (x402) | a throwaway agent key; submitted by the site's facilitator | [`55b26cdc…`](https://stellar.expert/explorer/testnet/tx/55b26cdc819c3a46f47310cad05401f5204c50ea886829fef5feba72caeb54fb), [`ccc396f2…`](https://stellar.expert/explorer/testnet/tx/ccc396f2f36ffb7200664377fdded303fbfde8ee44e9472e7518eadc5a16b3ca), [`ad53706e…`](https://stellar.expert/explorer/testnet/tx/ad53706e7f789ecf2a8d3bf7137e1267f080b15b44d09c7f4aba28e317cea74b) |
-| The scheduled check froze it: the [watch workflow](https://github.com/SamuelDharshi/Revoke/actions/runs/51944850649) (started by hand) called `/api/watch` | the site's watcher key on Vercel | [`5e02986f…`](https://stellar.expert/explorer/testnet/tx/5e02986f0715966072fd9a48fbc04a54e0360209ceaf424ed0f1fc1572e1f93b) |
+| The watch workflow froze it: [its run](https://github.com/SamuelDharshi/Revoke/actions/runs/51944850649) (started by hand, not by its schedule) called `/api/watch` | the site's watcher key on Vercel | [`5e02986f…`](https://stellar.expert/explorer/testnet/tx/5e02986f0715966072fd9a48fbc04a54e0360209ceaf424ed0f1fc1572e1f93b) |
 | Test key wallet on the Create page: create the account [`CAPIVTRM…`](https://stellar.expert/explorer/testnet/contract/CAPIVTRMMIGMEYRUBJTC5EKSWWVX273C2BWV7MK7K46UFZL5JYXUEQFQ), add 20 XLM, open the agent's address, give it an allowance | the test key in headless Chrome; a script did the clicking | [`0b869462…`](https://stellar.expert/explorer/testnet/tx/0b86946259b2a71f8e76d9e5f93ff1912082353bebd23874fcd56bbf1d283273), [`86ec4471…`](https://stellar.expert/explorer/testnet/tx/86ec44710c7e295d9e94a320c0a64208c79d7929ac702a1ef31cf235536c1a4d), [`7e475ecf…`](https://stellar.expert/explorer/testnet/tx/7e475ecffef3f08cd8b077c4ada342a17a6bc0eec0758dc0783179f7048da1ad), [`fa0f5f64…`](https://stellar.expert/explorer/testnet/tx/fa0f5f64a480f8f8cd06c711220d30af9f964ab46992cdb68be73376538caf98) |
 | Then 1 XLM taken out from the console: the test key signed the Protocol 27 authorization (`signAuthEntry`) and the transaction | the same test key | [`bf76ea86…`](https://stellar.expert/explorer/testnet/tx/bf76ea863c3692b63fe2dc24018123b0a48356d78c4f91c160076f4a975fcd86) |
 
@@ -866,12 +866,15 @@ An accessibility suite added to the browser tests found these, also fixed:
 - **The live site holds three narrow keys, and no owner key.**
   <https://revoke-stellar.vercel.app> runs the same explorer with no
   `app/.env`. Its agent pays only from the site's own account, and Try as
-  demo is view only there. Its watcher runs only when the scheduled check
-  calls it, about every 5 minutes (GitHub can start a scheduled run late, and
-  pauses schedules in a repository with no activity for 60 days), or when
-  someone has the account open. So on the live site a burst can go on for a
-  few minutes before the freeze, and the contract's own limits apply all the
-  time.
+  demo is view only there. Its watcher looks only when something calls it:
+  while someone has the account open in the console, or when the scheduled
+  check calls `/api/watch`. That check is set to every 5 minutes on GitHub
+  Actions, but GitHub had not started it on schedule by 26 December 2026,
+  15:13 UTC; the freeze above came from a run started by hand. GitHub runs
+  schedules on a best-effort basis (late, or not at all) and pauses them in a
+  repository with no activity for 60 days. So on the live site a burst on an
+  account nobody has open may go unfrozen until the check runs. The
+  contract's own limits apply all the time.
 - **Anyone can make the live site's agent pay.** The buttons are open to every
   visitor, and to scripts. The contract still holds that agent to 10 XLM a day
   and 3 payments a minute, so on a busy day the budget runs out and further
@@ -928,8 +931,9 @@ An accessibility suite added to the browser tests found these, also fixed:
 - The current agent key was funded by friendbot. `npm run setup` now opens
   new agent keys with 2 XLM from the owner instead, because the agent needs
   no funds of its own.
-- The watcher runs as a process (on the live site, when the scheduled check
-  calls it). If it is down, the on-chain limits still apply, but nothing
+- The watcher runs as a process (on the live site, only when an open console
+  or the scheduled check calls it, and GitHub had not yet started that check
+  on schedule). If it is down, the on-chain limits still apply, but nothing
   freezes the account automatically.
 
 ## Layout
@@ -963,7 +967,7 @@ app/test/unit.test.mjs      JavaScript unit tests (npm test, run by CI)
 app/test/browser/           browser tests (npm run test:browser), owner actions intercepted
 app/README.md               the package's own README (library, MCP server, facilitator)
 .github/workflows/ci.yml    runs both test suites and builds the contracts
-.github/workflows/watch.yml asks the live site's watcher to look, on a 5-minute schedule
+.github/workflows/watch.yml asks the live site's watcher to look: set to every 5 minutes, or run by hand
 SECURITY.md                 threat model, the live site's keys, how to report a problem
 docs/                       drafts: a launch post and go-to-market notes (not posted)
 ```

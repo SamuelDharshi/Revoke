@@ -435,7 +435,7 @@ app.get("/api/config", (_req, res) => json(res, {
   judge: defaultJudge,
   watcher: watcherKey,
   // How often the watcher looks: on the live site, only when the scheduled check runs.
-  watchEvery: watcherKey && HOSTED ? "about every 5 minutes (a scheduled check, which can start late), and whenever the account is open in this console" : null,
+  watchEvery: watcherKey && HOSTED ? "whenever the account is open in this console, and when a scheduled check calls it (set to every 5 minutes on GitHub Actions, which may start it late or not at all)" : null,
   wasmHash: ACCOUNT_WASM_HASH,
   tokens: knownTokens(),
   // "Try as demo" opens app/.env's account, whose owner key this console holds,
@@ -593,8 +593,9 @@ app.post("/api/escrow/settle", async (req, res) => {
 });
 
 // ---- the scheduled watcher ----
-// Hosted, nothing runs between requests, so .github/workflows/watch.yml calls
-// this every 5 minutes. It reads the last half hour of spending on testnet and
+// Hosted, nothing runs between requests, so .github/workflows/watch.yml is set
+// to call this every 5 minutes (GitHub may start it late or not at all, and it
+// can be run by hand). It reads the last half hour of spending on testnet and
 // freezes any account that runs Revoke's account code, names this console's
 // watcher as its guardian, is not frozen yet, and had a burst (BURST_COUNT
 // payments by one agent within BURST_WINDOW_S seconds). Anyone may call it:
