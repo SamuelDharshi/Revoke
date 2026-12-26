@@ -56,13 +56,15 @@ try {
   check(await js(`localStorage.getItem("revoke-test-key") === ${JSON.stringify(secret)}`), "disconnect: the key stays in this browser");
 
   // 4. The console: no wallet installed, so the message offers the test key.
+  // A hosted console catches up with the chain on the first request, which can take a while.
+  const loaded = () => until(`/Testnet/.test(document.getElementById("status")?.innerText || "") && !!document.querySelector('#wallet [data-wallet="connect"]')`, 60000);
   await page.go(`${base}/console/?try=1`);
-  await until(`!!document.querySelector('#wallet [data-wallet="connect"]')`, 30000);
+  check(await loaded(), "console: the shared account loads", await js(`document.getElementById("status")?.innerText`));
   await js(`document.querySelector('#wallet [data-wallet="connect"]').click()`);
   check(await until(`document.getElementById("toast").innerText.includes("No Stellar wallet found")`, 20000), "console: no wallet found", await toast());
   check(await js(`!!document.querySelector('#toast [data-wallet-pick="testkey"]')`), "console: the message offers the test key");
   await js(`document.querySelector('#toast [data-wallet-pick="testkey"]').click()`);
-  check(await until(`document.getElementById("wallet").innerText.includes(${JSON.stringify(address.slice(0, 6))})`, 20000), "console: connects the same test key", await walletText());
+  check(await until(`document.getElementById("wallet").innerText.includes(${JSON.stringify(address.slice(0, 6))})`, 45000), "console: connects the same test key", await walletText());
   check((await walletText()).includes("not the owner"), "console: it is not the owner of the shared account", await walletText());
   check(await js(`!!document.querySelector('[data-testkey="panel"]')`), "console: the header has a test key button");
   await js(`document.querySelector('[data-testkey="panel"]').click()`);
@@ -78,11 +80,11 @@ try {
   // 5. Phone header with the test key connected.
   await page.size(390, 844, true);
   await page.go(`${base}/console/?try=1`);
-  await until(`!!document.querySelector('#wallet [data-wallet="connect"]')`, 30000);
+  await loaded();
   await js(`document.querySelector('#wallet [data-wallet="connect"]').click()`);
   await until(`!!document.querySelector('#toast [data-wallet-pick="testkey"]')`, 20000);
   await js(`document.querySelector('#toast [data-wallet-pick="testkey"]').click()`);
-  await until(`!!document.querySelector('[data-testkey="panel"]')`, 20000);
+  await until(`!!document.querySelector('[data-testkey="panel"]')`, 45000);
   check(await js(`document.documentElement.scrollWidth <= innerWidth`), "phone: no sideways scroll with the test key connected");
   await page.shot("testkey_phone", 844);
 

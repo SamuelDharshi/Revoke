@@ -191,7 +191,11 @@ async function connectWallet(quiet = false, id = remembered() || "varial") {
       if (!quiet) toast(`<span class="bad">Your wallet is on ${esc(net.name || "another network")}. Switch it to Testnet and connect again.</span>`, true);
       return;
     }
-    if (account && !last) await refresh(); // the role needs the account's owner and guardian
+    if (account && !last) {
+      // The role needs the account's owner and guardian.
+      if (!quiet) toast(`<span class="muted">Loading the account first…</span>`, true);
+      await refresh();
+    }
     wallet = { address, w };
     localStorage.setItem(REMEMBER, w.id);
     renderWallet();
