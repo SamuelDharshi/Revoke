@@ -13,8 +13,14 @@ const r = reporter();
 const { check, skip } = r;
 let page;
 try {
-  const { account, signing } = await consoleInfo(base);
+  const { account, signing, config } = await consoleInfo(base);
   console.log(`${base}: ${account}, ${signing ? "with this console's own test key" : "view only"}`);
+  // A new allowance starts with app/.env's merchants (a console with its own
+  // account) or the shop's (the live site). A fresh clone has neither, so its
+  // Merchants box should be empty. Read from the console's setup, not from the
+  // merchants it reports, so an empty box on the live site still fails.
+  const shopUp = await fetch(`${base}/shop`).then((x) => x.ok).catch(() => false);
+  const fillsMerchants = Boolean(config.defaultAccount) || shopUp;
   page = await launch();
   const { js, until } = page;
   const owner = (path) => page.calls.filter((c) => c.path === path);
@@ -58,10 +64,15 @@ try {
       } else if (name === "create") {
         check(await js("/Testnet/.test(document.getElementById('status')?.innerText || '')"), `${view} create: network pill in the header`);
         check(await js("document.querySelectorAll('ol.wizard > li.step').length === 7 && !!document.querySelector('#step-wallet [data-act=connect]')"), `${view} create: 7 steps, Connect wallet offered`);
-        // The allowance starts with merchants A and B (app/.env's, or the live shop's), never an empty box.
         const box = "document.querySelector('[data-form=agent] textarea[name=merchants]')";
-        check(await js(`(${box}?.value || '').split('\\n').filter((l) => /^G[A-Z2-7]{55}:5$/.test(l.trim())).length === 2`), `${view} create: Merchants box filled in with two merchants`, await js(`${box}?.value || '(empty)'`));
-        check(await js(`/^Filled in: Merchant A and Merchant B/.test(${box}?.closest('label')?.querySelector('small')?.textContent || '')`), `${view} create: says which merchants are filled in`, await js(`${box}?.closest('label')?.querySelector('small')?.textContent || '(none)'`));
+        const hint = `${box}?.closest('label')?.querySelector('small')?.textContent || ''`;
+        if (fillsMerchants) {
+          // The allowance starts with merchants A and B (app/.env's, or the live shop's), never an empty box.
+          check(await js(`(${box}?.value || '').split('\\n').filter((l) => /^G[A-Z2-7]{55}:5$/.test(l.trim())).length === 2`), `${view} create: Merchants box filled in with two merchants`, await js(`${box}?.value || '(empty)'`));
+          check(await js(`/^Filled in: Merchant A and Merchant B/.test(${hint})`), `${view} create: says which merchants are filled in`, await js(hint));
+        } else {
+          check(await js(`!(${box}?.value || '').trim() && /Payments to any other address are refused/.test(${hint})`), `${view} create: no app/.env and no shop, so the Merchants box starts empty`, await js(`(${box}?.value || '(empty)') + ' | ' + (${hint})`));
+        }
       } else {
         check(await js("/Active|Frozen/.test(document.getElementById('status').innerText)"), `${view} ${name}: status pill in the header`);
         check(await js("document.querySelector('.nav-links a[aria-current=page]')?.offsetParent !== null"), `${view} ${name}: page nav visible, current page marked`);
