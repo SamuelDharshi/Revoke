@@ -1,11 +1,13 @@
 # Runs the live site's watcher. Nothing runs on Vercel between requests, so
 # this asks revoke-stellar.vercel.app to look for bursts every 5 minutes
-# (GitHub can start a scheduled run late). It holds no secrets: the site holds
-# the watcher key, which can freeze accounts that chose it, and never spend.
+# (GitHub can start a scheduled run late). The minutes avoid :00 and the other
+# round marks, which GitHub says are the busiest and most often delayed or
+# dropped. It holds no secrets: the site holds the watcher key, which can
+# freeze accounts that chose it, and never spend.
 name: watch
 on:
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "3,8,13,18,23,28,33,38,43,48,53,58 * * * *"
   workflow_dispatch:
 permissions: {}
 concurrency:
