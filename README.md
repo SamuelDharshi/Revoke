@@ -86,7 +86,7 @@ agent's ordinary key without giving it the funds.
 | **MCP server** (`npm run mcp`): `revoke_status`, `revoke_pay`, `revoke_pay_escrow`, `revoke_deal` for Claude, Cursor and other MCP clients | ✅ real testnet payments driven by the MCP SDK's own stdio client (hashes below); not yet tried inside Claude Desktop or Cursor |
 | **Standalone facilitator** (`npm run facilitator`): the standard x402 facilitator API for any merchant's `HTTPFacilitatorClient` | ✅ settled a real testnet payment over HTTP; runs on your machine, nobody hosts it |
 | npm package for agent developers: `revoke/pay`, `revoke/escrow`, `revoke/facilitator`, the `revoke-mcp` and `stellar-revoke` commands | ⚠️ `npm pack` builds it, and it installs and runs in a fresh project; not published |
-| Alerts on unusual spending with automatic freeze | ✅ guardian key freezes on a payment burst; alerts (no freeze) for the same price paid to one merchant 4 times in 30 min, and for disputes. On the hosted site, the watcher freezes accounts that chose it while someone has the account open, or when a check calls `/api/watch`. That check is set to every 5 minutes on GitHub Actions, but GitHub had not started it on schedule by 26 December 15:13 UTC; the freeze below came from a run started by hand |
+| Alerts on unusual spending with automatic freeze | ✅ guardian key freezes on a payment burst; alerts (no freeze) for the same price paid to one merchant 4 times in 30 min, and for disputes. On the hosted site, the watcher freezes accounts that chose it while someone has the account open, or when a check calls `/api/watch`. That check is set to every 5 minutes on GitHub Actions, but by 26 December 20:40 UTC GitHub had started it on schedule only once (18:45 UTC); the freeze below came from a run started by hand |
 | **Escrow with a judge**: the agent pays into a deal, checks the answer, then accepts or disputes; a judge settles disputes; the merchant claims after the window if nobody acts | ✅ second contract `revoke-escrow`, 15 tests, plus 10 integration tests in the account; paid end to end on testnet (hashes below) |
 | Agent checks the answer before accepting (status, JSON, required fields, freshness) | ✅ `app/src/checks.mjs` |
 | Duplicate guard: the same paid GET within 10 minutes is answered from memory instead of paying again | ✅ in the x402 client |
@@ -912,10 +912,12 @@ An accessibility suite added to the browser tests found these, also fixed:
   demo is view only there. Its watcher looks only when something calls it:
   while someone has the account open in the console, or when the scheduled
   check calls `/api/watch`. That check is set to every 5 minutes on GitHub
-  Actions, but GitHub had not started it on schedule by 26 December 2026,
-  15:13 UTC; the freeze above came from a run started by hand. GitHub runs
-  schedules on a best-effort basis (late, or not at all) and pauses them in a
-  repository with no activity for 60 days. So on the live site a burst on an
+  Actions, but by 26 December 2026, 20:40 UTC, GitHub had started it on
+  schedule only once, at 18:45 UTC, about 8 hours after it was added (that
+  run found no burst); the freeze above came from a run started by hand.
+  GitHub runs schedules on a best-effort basis (late, or not at all) and
+  pauses them in a repository with no activity for 60 days. So on the live
+  site a burst on an
   account nobody has open may go unfrozen until the check runs. The
   contract's own limits apply all the time.
 - **Anyone can make the live site's agent pay.** The buttons are open to every
@@ -975,9 +977,9 @@ An accessibility suite added to the browser tests found these, also fixed:
   new agent keys with 2 XLM from the owner instead, because the agent needs
   no funds of its own.
 - The watcher runs as a process (on the live site, only when an open console
-  or the scheduled check calls it, and GitHub had not yet started that check
-  on schedule). If it is down, the on-chain limits still apply, but nothing
-  freezes the account automatically.
+  or the scheduled check calls it, which GitHub starts rarely: once by
+  26 December 2026, 20:40 UTC). If it is down, the on-chain limits still
+  apply, but nothing freezes the account automatically.
 
 ## Layout
 
