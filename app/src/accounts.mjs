@@ -361,7 +361,7 @@ export async function finishTakeout({ account, owner, agent, entry: entryXdr, ex
   } catch (e) {
     const s = String(e?.message || e);
     // The account's __check_auth said no: no live allowance for this key, over it, or frozen.
-    if (/Error\(Auth, InvalidAction\)/.test(s)) throw new Error("the account refused the one-time key: it has no allowance for this amount, or the account is frozen");
-    throw new Error(`taking it out would fail: ${simReason(s)}`);
+    if (/Error\(Auth, InvalidAction\)/.test(s)) throw new Error("the account refused the one-time key: it has no allowance for this amount, or the account is frozen", { cause: e });
+    throw new Error(`taking it out would fail: ${simReason(s)}`, { cause: e });
   }
 }

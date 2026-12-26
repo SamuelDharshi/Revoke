@@ -113,7 +113,7 @@ export async function relay(xdrB64, source, allow, expect) {
   try {
     sim = await server.simulateTransaction(tx);
   } catch (e) {
-    throw new Error(`the call fails: ${brief(e)}`);
+    throw new Error(`the call fails: ${brief(e)}`, { cause: e });
   }
   if (rpc.Api.isSimulationError(sim)) throw new Error(`the call fails: ${brief(sim.error)}`);
   if (expect && !expect(simEvents(sim))) throw new Error("the call would not do what it claims (checked before paying any fee)");

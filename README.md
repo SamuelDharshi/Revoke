@@ -80,7 +80,7 @@ agent's ordinary key without giving it the funds.
 | Agent pays x402 endpoints from the smart account | ✅ real testnet payments (hashes below) |
 | x402 facilitator that accepts Zipper delegated credentials | ✅ local, extends the official `@x402/stellar` one (see *How x402 works here*) |
 | Explorer: every agent, payment and policy change, labelled by rail, on a landing page plus owner console pages | ✅ `http://localhost:4000` (console at `/console/`) |
-| Owner console in the explorer: grant, revoke, freeze, unfreeze, accept or dispute escrow deals, add money and take it out | ✅ in **Try as demo**, with the owner key `npm run setup` wrote to `app/.env` (that account only), or signed by the owner's wallet: the browser test key, which took money out for real on the live site, or Varial (formerly Freighter), which cannot sign a direct *Take out*, so the console takes money out through a one-time allowance instead (run by a script on testnet, not yet clicked through in Varial; Freeze and Unfreeze not yet tried in Varial); refuses requests from other websites |
+| Owner console in the explorer: grant, revoke, freeze, unfreeze, accept or dispute escrow deals, add money and take it out | ✅ in **Try as demo**, with the owner key `npm run setup` wrote to `app/.env` (that account only), or signed by the owner's wallet: the browser test key, which took money out for real on the live site, or Varial (formerly Freighter), which cannot sign a direct *Take out*, so the console takes money out through a one-time allowance instead (run by a script through a local console and through the live site, not yet clicked through in Varial; Freeze and Unfreeze not yet tried in Varial); refuses requests from other websites |
 | **Create an account with a wallet** (`/console/create.html`): test XLM from friendbot, then create the account from the code already on testnet, add money, turn on escrow and give an agent an allowance, each one transaction the wallet signs | ✅ clicked through by hand in Varial on the live site on 26 December 2026, each approval by the account's owner, a team member; also run end to end by a browser test with a stand-in wallet holding a throwaway key, and on the live site with the browser test key in headless Chrome (hashes below) |
 | **Test key wallet**: no wallet to install. The page makes a Stellar key, keeps it in the browser and signs with it, for testnet only | ✅ `public/wallet.js`; it refuses other networks and other addresses, and its secret can be copied for the CLI |
 | **Live payments on the hosted site**: visitors make the site's agent pay test merchants from the site's own account (live weather from Open-Meteo, the top Hacker News story), and watch the contract refuse a payment over the cap or to a merchant not on the list | ✅ <https://revoke-stellar.vercel.app>, real testnet payments (hashes below); the owner key is not on the host |
@@ -94,8 +94,8 @@ agent's ordinary key without giving it the funds.
 | Duplicate guard: the same paid GET within 10 minutes is answered from memory instead of paying again | ✅ in the x402 client |
 | Stellar CLI plugin (`stellar revoke …`) for agent checkout and owner controls | ✅ |
 | **Setup with Node only** (`npm run quickstart`): fresh keys with friendbot XLM, an account deployed from the account code already on testnet, its allowance and escrow through the public escrow contract with a judge key of your own; then `npm start` | ✅ run end to end on testnet on 25 December 2026 (UTC) from a clean copy, account [`CBCI6AIA…`](https://stellar.expert/explorer/testnet/contract/CBCI6AIAH7JGH4THCCXQGCMPLHUUIEMXI624QIRNRBBDH4GMXJYU5A52), every transaction signed by the keys quickstart made: x402 and escrow payments, refused payments, a dispute, and the judge's refund |
-| JavaScript unit tests, and a GitHub Actions workflow that runs both test suites and builds the contracts | ✅ 37 tests, `npm test` |
-| Browser tests (`npm run test:browser`): Try as demo, every page at desktop and phone width, the wallet flow with a stand-in wallet, the test key wallet, a busy testnet, accessibility (names, contrast, keyboard focus, tap targets) | ✅ 6 suites, owner and wallet requests answered inside the test browser; pass against a console with the shared account's owner key, and against the live site (view only there, so the 3 checks that need an owner key are skipped) |
+| JavaScript unit tests and lint, and a GitHub Actions workflow that runs both test suites, lints the JavaScript and builds the contracts | ✅ 37 tests, `npm test`; ESLint's recommended rules, `npm run lint` |
+| Browser tests (`npm run test:browser`): Try as demo, every page at desktop and phone width, the wallet flow with a stand-in wallet, the test key wallet, a busy testnet, accessibility (names, contrast, keyboard focus, tap targets) | ✅ 6 suites, owner and wallet requests answered inside the test browser; pass against a console with the shared account's owner key, and against the live site (view only there, so the 3 checks that need an owner key are skipped); GitHub Actions runs them too, when started by hand ([`browser.yml`](.github/workflows/browser.yml)) |
 | Live payment test (`npm run test:live`): pays on the live site from the landing page and the console, asks for two payments the contract refuses, and checks each result on the page, on Horizon and in the payments table | ✅ passes against the live site; each run spends 0.3 test XLM of the site's own account |
 | Stellar wallets other than Varial (xBull, LOBSTR, …), passkey sign-in | ❌ **not done** (the browser test key covers testnet), see *Limitations* |
 | **MPP payments** | ❌ **not done**, see *Limitations* |
@@ -165,10 +165,11 @@ key that can pay only the owner's own address, that amount, once, within a
 day. The key authorizes the transfer as the account's Protocol 27 delegate,
 the way an agent pays, and sends it. Then the owner approves removing the
 allowance. Varial signs only two ordinary owner transactions, like the
-allowance above. This has not been clicked through in Varial yet. A script
-ran the same console API end to end on a throwaway account on 26 December
-2026, with throwaway keys standing in for the wallet and for the one-time
-key, so every step below is script-signed:
+allowance above. This has not been clicked through in Varial yet. On 26
+December 2026 a script ran the same steps through the console's API, end to
+end, with throwaway keys standing in for the wallet and for the one-time key,
+so every step below is script-signed. First through a console on a team
+member's computer, on a throwaway account:
 
 | Step | Signed by | Transaction |
 |---|---|---|
@@ -178,7 +179,19 @@ key, so every step below is script-signed:
 | Take out 1 XLM to the owner. A second try was refused by the contract when simulated, so nothing was sent | the one-time key, which also paid the fee | [`d5166fa4…`](https://stellar.expert/explorer/testnet/tx/d5166fa4ce975656bcefc4697924c31c3f0488a790b43e7000c16ba25a9fcc01) |
 | Remove the allowance | the stand-in owner key | [`cd119aa4…`](https://stellar.expert/explorer/testnet/tx/cd119aa41cceec5aeb096cdc4b8997776823d5eaf8525f93c2460cfa8349ee50) |
 
-The run also found a bug: on the live site, the allowance's Merchants box was
+Then through the live site's API (<https://revoke-stellar.vercel.app>), at
+22:41 UTC, on another throwaway account:
+
+| Step | Signed by | Transaction |
+|---|---|---|
+| Create account `CCS2DJTG…`, with the owner as its own guardian | the stand-in owner key | [`47957e41…`](https://stellar.expert/explorer/testnet/tx/47957e41f5c13db627537472e051dedc53629e878dd663074a320e77bc27a615) |
+| Add 3 XLM | the stand-in owner key | [`0e96f9ee…`](https://stellar.expert/explorer/testnet/tx/0e96f9ee8f126dec5488ebd4942189ab451870ea527072723abfd773adbe6057) |
+| One-time allowance: 1 XLM, only to the owner, once, for one day | the stand-in owner key | [`7832fe13…`](https://stellar.expert/explorer/testnet/tx/7832fe13129d601026547efabb440d7801994be869468575e3108061fe93388d) |
+| Take out 1 XLM to the owner. A second try was refused by the contract when simulated, so nothing was sent | the one-time key, which also paid the fee | [`67386561…`](https://stellar.expert/explorer/testnet/tx/673865610abc055c074e6ee4ea2440c67713ca0f6d8e981fa77b0271fce78bcb) |
+| Remove the allowance | the stand-in owner key | [`11a07b47…`](https://stellar.expert/explorer/testnet/tx/11a07b470c8687ec480469cc59c7fa1accc2f60aa0179017a307a52fb24f61ba) |
+
+Clicking through in Varial also found a bug: on the live site, the
+allowance's Merchants box was
 empty, so the owner pasted the two merchant addresses by hand. The box now
 fills in Merchants A and B there too.
 
@@ -413,7 +426,7 @@ every step has worked. To settle the disputed deal afterwards:
 ```bash
 # 1. Tests
 cargo test                   # 51 contract tests (account 36, escrow 15)
-(cd app && npm install && npm test)   # 35 JavaScript tests, no network
+(cd app && npm install && npm test && npm run lint)   # 37 JavaScript tests, no network; then ESLint (Node 22.13+)
 
 # 2. App
 cd app
@@ -467,8 +480,11 @@ tap targets on a phone. Every owner and wallet request is
 answered inside the test browser, so no test sends a transaction. On
 a console without the shared account's owner key (a fresh clone, the hosted
 copy), the checks that need that key are reported as skipped. Needs Chrome,
-Chromium or Edge (set `CHROME` to its path if it is not found). CI runs only
-`npm test`.
+Chromium or Edge (set `CHROME` to its path if it is not found). CI runs
+`npm test` and `npm run lint` on every push. GitHub Actions runs the browser
+suites only when started by hand ([`browser.yml`](.github/workflows/browser.yml):
+a console with no keys, then the live site), because a busy testnet can fail
+a run that would pass a few minutes later.
 
 `npm run test:live` is different, and is not part of `test:browser`: on a
 console that makes live payments (the live site), it buys the weather on the
@@ -1043,8 +1059,10 @@ app/src/watch.mjs           the scheduled watcher's event scan and burst rule
 app/server.mjs              entry point of the hosted copy on Vercel (no owner key)
 app/test/unit.test.mjs      JavaScript unit tests (npm test, run by CI)
 app/test/browser/           browser tests (npm run test:browser), owner actions intercepted
+app/eslint.config.js        lint rules (npm run lint, run by CI)
 app/README.md               the package's own README (library, MCP server, facilitator)
-.github/workflows/ci.yml    runs both test suites and builds the contracts
+.github/workflows/ci.yml    runs both test suites and lint, and builds the contracts
+.github/workflows/browser.yml runs the browser tests in headless Chrome, when started by hand
 .github/workflows/watch.yml asks the live site's watcher to look: set to every 5 minutes, or run by hand
 SECURITY.md                 threat model, the live site's keys, how to report a problem
 docs/                       drafts: a launch post and go-to-market notes (not posted)

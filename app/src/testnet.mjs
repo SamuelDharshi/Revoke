@@ -19,7 +19,7 @@ export async function friendbot(address) {
       if (/already exist/i.test(text)) return;
       throw new Error(`friendbot answered ${res.status}: ${text.slice(0, 160)}`);
     } catch (e) {
-      if (attempt >= 4) throw new Error(`could not get test XLM for ${address}: ${e.message}`);
+      if (attempt >= 4) throw new Error(`could not get test XLM for ${address}: ${e.message}`, { cause: e });
       await sleep(2000 * attempt);
     }
   }

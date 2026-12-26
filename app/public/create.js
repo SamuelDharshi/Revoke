@@ -172,7 +172,6 @@ const tokenOptions = (selected) =>
 function render() {
   renderWallet();
   const s = steps();
-  const sym = state?.symbol || "XLM";
 
   mark("wallet", s.wallet, false);
   body("wallet", s.wallet

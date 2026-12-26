@@ -17,10 +17,15 @@
     "test": "node --test test/unit.test.mjs",
     "test:browser": "node test/browser/run.mjs",
     "test:live": "node test/browser/live.mjs",
+    "lint": "eslint .",
     "mcp": "node src/mcp.mjs"
   },
   "license": "MIT",
-  "repository": { "type": "git", "url": "git+https://github.com/SamuelDharshi/Revoke.git", "directory": "app" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SamuelDharshi/Revoke.git",
+    "directory": "app"
+  },
   "homepage": "https://github.com/SamuelDharshi/Revoke#readme",
   "bugs": "https://github.com/SamuelDharshi/Revoke/issues",
   "dependencies": {
@@ -58,5 +63,10 @@
   "overrides": {
     "axios": "^1.23.0",
     "semver": "^7.8.6"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1"
   }
 }
