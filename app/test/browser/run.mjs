@@ -7,6 +7,7 @@
 // (set CHROME to its path if it is not found). Owner and wallet requests are
 // answered inside the test browser, so no test signs or sends a transaction,
 // on any account. With SHOTS=<folder> set, screenshots are saved there.
+// live.mjs (npm run test:live) is not run here: it makes real testnet payments.
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

@@ -92,6 +92,7 @@ agent's ordinary key without giving it the funds.
 | **Setup with Node only** (`npm run quickstart`): fresh keys with friendbot XLM, an account deployed from the account code already on testnet, its allowance and escrow through the public escrow contract with a judge key of your own; then `npm start` | ✅ run end to end on testnet on 25 December 2026 (UTC) from a clean copy, account [`CBCI6AIA…`](https://stellar.expert/explorer/testnet/contract/CBCI6AIAH7JGH4THCCXQGCMPLHUUIEMXI624QIRNRBBDH4GMXJYU5A52), every transaction signed by the keys quickstart made: x402 and escrow payments, refused payments, a dispute, and the judge's refund |
 | JavaScript unit tests, and a GitHub Actions workflow that runs both test suites and builds the contracts | ✅ 35 tests, `npm test` |
 | Browser tests (`npm run test:browser`): Try as demo, every page at desktop and phone width, the wallet flow with a stand-in wallet, the test key wallet, a busy testnet, accessibility (names, contrast, keyboard focus, tap targets) | ✅ 6 suites, owner and wallet requests answered inside the test browser; pass against a console with the shared account's owner key, and against the live site (view only there, so the 3 checks that need an owner key are skipped) |
+| Live payment test (`npm run test:live`): pays on the live site from the landing page and the console, asks for two payments the contract refuses, and checks each result on the page, on Horizon and in the payments table | ✅ passes against the live site; each run spends 0.3 test XLM of the site's own account |
 | Stellar wallets other than Varial (xBull, LOBSTR, …), passkey sign-in | ❌ **not done** (the browser test key covers testnet), see *Limitations* |
 | **MPP payments** | ❌ **not done**, see *Limitations* |
 | **Noir proof that a payment followed the policy** | ❌ **not done** |
@@ -393,6 +394,7 @@ the account. Payments after that are refused until the owner unfreezes.
 ```bash
 cd app && npm run test:browser                  # against a console on http://localhost:4000
 npm run test:browser -- https://revoke-stellar.vercel.app
+npm run test:live -- https://revoke-stellar.vercel.app   # makes real testnet payments
 ```
 
 Six suites drive a running console in headless Chrome: Try as demo and the
@@ -407,6 +409,13 @@ a console without the shared account's owner key (a fresh clone, the hosted
 copy), the checks that need that key are reported as skipped. Needs Chrome,
 Chromium or Edge (set `CHROME` to its path if it is not found). CI runs only
 `npm test`.
+
+`npm run test:live` is different, and is not part of `test:browser`: on a
+console that makes live payments (the live site), it buys the weather on the
+landing page and a headline in the console, so each run spends 0.3 test XLM
+of the site's own account. It also asks for two payments the contract
+refuses. It checks every result on the page, the paid ones on Horizon (money
+from the live account to the right merchant), and in the payments table.
 
 ### MCP server
 

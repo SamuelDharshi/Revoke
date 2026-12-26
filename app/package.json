@@ -16,6 +16,7 @@
     "revoke": "node bin/stellar-revoke.mjs",
     "test": "node --test test/unit.test.mjs",
     "test:browser": "node test/browser/run.mjs",
+    "test:live": "node test/browser/live.mjs",
     "mcp": "node src/mcp.mjs"
   },
   "license": "MIT",
