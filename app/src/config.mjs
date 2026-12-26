@@ -70,6 +70,18 @@ export const TRY_MERCHANTS = {
   GBAC7QZSHF3TZTQLL5NOQXMKGIDZPV74E4VYTBLHIBHBOBIBOL2UN2MP: "Merchant B",
   GAUDVEVYKED6K5JKOM6UNKPDAGPRB7SFTMA3ULS3NXYAZJNOBQO63HHV: "Merchant C",
 };
+// ---- the live site's own account (made by `npm run hosted-setup`) ----
+// On revoke-stellar.vercel.app, visitors can make this account's agent pay the
+// test merchants above, so they never touch TRY_ACCOUNT. Only these public
+// values are in the code; the hosted keys are Vercel environment variables.
+/** The account the live site pays from; "Try as demo" opens it there. */
+export const LIVE_ACCOUNT = "CCCL47ONYOQENXLQNBY37XQGHQFUS4BSK4TSC6B27FNNK5F4B3O6SETO";
+/** The ledger LIVE_ACCOUNT was deployed in. */
+export const LIVE_START_LEDGER = 6451125;
+/** LIVE_ACCOUNT's agent: 10 XLM a day, 2 per payment, 3 payments a minute, merchants A and B only. */
+export const LIVE_AGENT = "GB52U3TVHVTWDVQK4TROLIGFZ2QN3KV7ZFN7A3OEXQPMVFGVTWLGN6Q3";
+/** The facilitator that pays the fee for the live site's payments, so they are labelled x402. */
+export const LIVE_FACILITATOR = "GA22ZKQMCMEAOGE5AY7OLWD7FP5BHTYBFI33DF6GMQAOSWEFGSL2RPEN";
 /** Stellar Asset Contracts: native XLM, and Circle's testnet USDC. */
 export const XLM_SAC = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 export const USDC_SAC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";

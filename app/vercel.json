@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
-    "server.mjs": { "includeFiles": "{node_modules/@stellar/varial-sdk/build/index.min.js,public/index.html}" }
+    "server.mjs": { "maxDuration": 60, "includeFiles": "{node_modules/@stellar/varial-sdk/build/index.min.js,public/index.html}" }
   }
 }

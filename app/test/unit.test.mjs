@@ -359,7 +359,7 @@ test("escrow relay refuses calls it was not told to send, and anything the relay
 
 // ---------- wallet transactions the explorer relays (src/accounts.mjs) ----------
 const { classifyWalletTx } = await import("../src/accounts.mjs");
-const { XLM_SAC, USDC_SAC, ACCOUNT_WASM_HASH, parseEnvLine } = await import("../src/config.mjs");
+const { XLM_SAC, USDC_SAC, ACCOUNT_WASM_HASH, TRY_MERCHANTS, parseEnvLine } = await import("../src/config.mjs");
 const sdk = await import("@stellar/stellar-sdk");
 
 test("wallet relay: accepts each console transaction and names its kind", () => {
@@ -440,4 +440,54 @@ test(".env lines: settings pasted with their comments still load", () => {
   assert.deepEqual(parseEnvLine("RPC_URL=https://rpc.example/#main"), ["RPC_URL", "https://rpc.example/#main"]);
   assert.deepEqual(parseEnvLine("  FACILITATOR_PORT = 4020  "), ["FACILITATOR_PORT", "4020"]);
   assert.deepEqual(parseEnvLine("ESCROW_RELAY= # none"), ["ESCROW_RELAY", ""]);
+});
+
+// ---- the live site's shop (src/shop.mjs) ----
+const shopMod = await import("../src/shop.mjs");
+
+test("shop: every item is an x402 route paid in XLM to its merchant, at its price in stroops", () => {
+  const routes = shopMod.shopRoutes();
+  assert.deepEqual(Object.keys(routes), ["GET /shop/a/weather", "GET /shop/b/headline", "GET /shop/b/report", "GET /shop/c/data"]);
+  const [a, b, c] = Object.keys(TRY_MERCHANTS);
+  const pay = (r) => routes[r].accepts[0];
+  assert.equal(pay("GET /shop/a/weather").payTo, a);
+  assert.equal(pay("GET /shop/b/headline").payTo, b);
+  assert.equal(pay("GET /shop/c/data").payTo, c);
+  assert.deepEqual(pay("GET /shop/a/weather").price, { amount: "1000000", asset: XLM_SAC });
+  assert.deepEqual(pay("GET /shop/b/report").price, { amount: "30000000", asset: XLM_SAC });
+  for (const r of Object.values(routes)) assert.equal(r.accepts[0].network, "stellar:testnet");
+  // The pages get no addresses or paths, and the refused items say why up front.
+  for (const it of shopMod.catalog()) assert.ok(!("payTo" in it) && !("path" in it));
+  assert.deepEqual(shopMod.catalog().filter((it) => it.expect).map((it) => it.id), ["report", "data"]);
+});
+
+test("shop: live payments stay off without the hosted keys", async () => {
+  assert.equal(shopMod.shopOn, false);
+  assert.equal(shopMod.liveOn, false);
+  await assert.rejects(shopMod.livePay("weather", "http://127.0.0.1:1"), /makes no live payments/);
+});
+
+test("shop: the weather comes from Open-Meteo for a known city, with a note when it does not answer", async () => {
+  let asked = "";
+  const w = await shopMod.weather("tokyo", async (url) => {
+    asked = url;
+    return { current: { temperature_2m: 3.4, relative_humidity_2m: 60, wind_speed_10m: 9.5, weather_code: 2, time: "2026-12-26T10:00" } };
+  });
+  assert.match(asked, /^https:\/\/api\.open-meteo\.com\/v1\/forecast\?latitude=35\.68&longitude=139\.69&/);
+  assert.equal(w.city, "Tokyo");
+  assert.equal(w.temperatureC, 3.4);
+  assert.equal(w.conditions, "partly cloudy");
+  assert.equal((await shopMod.weather("atlantis", async () => ({ current: { weather_code: 0 } }))).city, "Chennai");
+  const down = await shopMod.weather("london", async () => { throw new Error("HTTP 503"); });
+  assert.match(down.note, /Open-Meteo did not answer \(HTTP 503\)/);
+  assert.equal(down.temperatureC, undefined);
+});
+
+test("shop: the headline is the top Hacker News story, with a note when it does not answer", async () => {
+  const h = await shopMod.headline(async (url) => (url.endsWith("topstories.json") ? [42, 7] : { id: 42, title: "Hello", score: 12, descendants: 3 }));
+  assert.equal(h.title, "Hello");
+  assert.equal(h.url, "https://news.ycombinator.com/item?id=42");
+  assert.equal(h.points, 12);
+  const down = await shopMod.headline(async () => { throw new Error("timeout"); });
+  assert.match(down.note, /Hacker News did not answer \(timeout\)/);
 });

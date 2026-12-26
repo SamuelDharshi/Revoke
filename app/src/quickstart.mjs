@@ -15,10 +15,11 @@
 // every step has worked: if a step fails, run it again (with new keys).
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Keypair, TransactionBuilder } from "@stellar/stellar-sdk";
-import { ACCOUNT_WASM_HASH, DEFAULT_ESCROW, PASSPHRASE, ROOT, RPC_URL, XLM_SAC, server } from "./config.mjs";
+import { Keypair } from "@stellar/stellar-sdk";
+import { ACCOUNT_WASM_HASH, DEFAULT_ESCROW, ROOT, RPC_URL, XLM_SAC, server } from "./config.mjs";
 import { prepareCreate, prepareFund, prepareOpen, sendAs, wasmHashOf } from "./accounts.mjs";
 import { buildGrant } from "./revokeClient.mjs";
+import { friendbot, link, signAndSend as submit } from "./testnet.mjs";
 
 const ENV = join(ROOT, ".env");
 if (existsSync(ENV)) {
@@ -32,39 +33,6 @@ const ESCROW_WINDOW = 120n; // seconds a buyer has to complain about an escrow p
 const roles = ["owner", "agent", "guardian", "judge", "facilitator", "merchant-a", "merchant-b", "merchant-c"];
 const keys = Object.fromEntries(roles.map((r) => [r, Keypair.random()]));
 const pub = (r) => keys[r].publicKey();
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const link = (kind, id) => `https://stellar.expert/explorer/testnet/${kind}/${id}`;
-
-/** Test XLM for a new address (friendbot opens it with 10,000). */
-async function friendbot(address) {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      const res = await fetch(`https://friendbot.stellar.org/?addr=${address}`);
-      if (res.ok) return;
-      const text = await res.text();
-      if (/already exist/i.test(text)) return;
-      throw new Error(`friendbot answered ${res.status}: ${text.slice(0, 160)}`);
-    } catch (e) {
-      if (attempt >= 4) throw new Error(`could not get test XLM for ${address}: ${e.message}`);
-      await sleep(2000 * attempt);
-    }
-  }
-}
-
-/** Sign with `signer`, send, and wait for the result. Returns the tx hash. */
-async function submit(xdrB64, signer, what) {
-  const tx = TransactionBuilder.fromXDR(xdrB64, PASSPHRASE);
-  tx.sign(signer);
-  const sent = await server.sendTransaction(tx);
-  if (sent.status === "ERROR" || sent.status === "TRY_AGAIN_LATER") throw new Error(`${what}: the network did not take the transaction (${sent.status})`);
-  for (let i = 0; i < 60; i++) {
-    const got = await server.getTransaction(sent.hash);
-    if (got.status === "SUCCESS") return sent.hash;
-    if (got.status === "FAILED") throw new Error(`${what} failed on-chain: ${link("tx", sent.hash)}`);
-    await sleep(1000);
-  }
-  throw new Error(`${what}: no result after 60 seconds: ${link("tx", sent.hash)}`);
-}
 
 try {
   console.log("1/6 keys (new, kept only in app/.env)");

@@ -21,9 +21,10 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { StrKey, scValToNative, TransactionBuilder } from "@stellar/stellar-sdk";
 import {
-  ACCOUNT_WASM_HASH, DEFAULT_JUDGE, ESCROW_CONTRACT, PASSPHRASE, ROOT, TOKEN_SYMBOL, TRY_ACCOUNT, TRY_AGENT, TRY_FACILITATOR, TRY_MERCHANTS, TRY_START_LEDGER, fromUnits, key, knownTokens,
-  optional, publicKeyOf, server, symbolOf,
+  ACCOUNT_WASM_HASH, DEFAULT_JUDGE, ESCROW_CONTRACT, LIVE_ACCOUNT, LIVE_AGENT, LIVE_FACILITATOR, LIVE_START_LEDGER, PASSPHRASE, ROOT, TOKEN_SYMBOL,
+  TRY_ACCOUNT, TRY_AGENT, TRY_FACILITATOR, TRY_MERCHANTS, TRY_START_LEDGER, fromUnits, key, knownTokens, optional, publicKeyOf, server, symbolOf,
 } from "./config.mjs";
+import { CITIES, catalog, liveOn, livePay, mountShop, shopFacilitator } from "./shop.mjs";
 import { buildGrant, fund as fundAsOwner, send, withdraw as withdrawAsOwner } from "./revokeClient.mjs";
 import { getDeal, relay } from "./escrow.mjs";
 import {
@@ -49,8 +50,8 @@ const MAX_OPEN_XLM = 5;
 
 const envAccount = optional("REVOKE_CONTRACT");
 const escrowId = ESCROW_CONTRACT();
-// The facilitators whose transactions count as x402: app/.env's, and the shared test account's.
-const facilitators = new Set([publicKeyOf("facilitator"), TRY_FACILITATOR].filter(Boolean));
+// The facilitators whose transactions count as x402: app/.env's, the shared test account's, and the live site's.
+const facilitators = new Set([publicKeyOf("facilitator"), TRY_FACILITATOR, LIVE_FACILITATOR, shopFacilitator].filter(Boolean));
 const guardianKp = process.env.GUARDIAN_SECRET ? key("guardian") : null;
 const watcherKey = guardianKp?.publicKey() ?? null;
 const defaultJudge = publicKeyOf("judge") || DEFAULT_JUDGE;
@@ -126,7 +127,10 @@ class Tracker {
     // avoids scanning ledgers from before the contract existed.
     // The shared test account starts at its own deploy ledger, so a fresh
     // console shows all of its history that RPC still keeps.
-    if (!db.startLedger) db.startLedger = (this.isEnv && Number(process.env.START_LEDGER)) || (this.id === TRY_ACCOUNT && TRY_START_LEDGER) || Math.max(latest - 20_000, 1);
+    if (!db.startLedger) {
+      db.startLedger = (this.isEnv && Number(process.env.START_LEDGER)) || (this.id === TRY_ACCOUNT && TRY_START_LEDGER) ||
+        (this.id === LIVE_ACCOUNT && LIVE_START_LEDGER) || Math.max(latest - 20_000, 1);
+    }
     const fresh = [];
     let retried = false;
     let caught = false;
@@ -328,6 +332,7 @@ class Tracker {
     const set = new Set(this.db.events.filter((e) => e.kind === "granted" || e.kind === "spend").map((e) => e.topics[0]));
     if (this.isEnv && process.env.AGENT_SECRET) set.add(key("agent").publicKey());
     if (this.id === TRY_ACCOUNT) set.add(TRY_AGENT);
+    if (this.id === LIVE_ACCOUNT) set.add(LIVE_AGENT);
     return [...set];
   }
 
@@ -398,6 +403,8 @@ app.use(express.static(join(ROOT, "public")));
 // The Varial wallet's official browser library (formerly @stellar/freighter-api),
 // served from node_modules rather than a CDN.
 app.get("/vendor/varial-sdk.js", (_req, res) => res.sendFile(join(ROOT, "node_modules/@stellar/varial-sdk/build/index.min.js")));
+// The live site's test shop (src/shop.mjs): x402 routes under /shop, only when its keys are set.
+mountShop(app);
 
 /** Public settings the console pages need. */
 app.get("/api/config", (_req, res) => json(res, {
@@ -409,8 +416,11 @@ app.get("/api/config", (_req, res) => json(res, {
   wasmHash: ACCOUNT_WASM_HASH,
   tokens: knownTokens(),
   // "Try as demo" opens app/.env's account, whose owner key this console holds,
-  // or else this project's public account, view only.
-  tryAccount: envAccount || TRY_ACCOUNT,
+  // or else, view only, the live site's account when this console makes live
+  // payments, and this project's shared test account otherwise.
+  tryAccount: envAccount || (liveOn ? LIVE_ACCOUNT : TRY_ACCOUNT),
+  // Live payments from LIVE_ACCOUNT's agent (src/shop.mjs), when this console makes them.
+  live: liveOn ? { account: LIVE_ACCOUNT, agent: LIVE_AGENT, items: catalog(), cities: Object.fromEntries(Object.entries(CITIES).map(([k, [name]]) => [k, name])) } : null,
   trySigning: Boolean(envAccount && process.env.OWNER_SECRET),
   // The local merchants from app/.env, to fill in a new allowance.
   merchants: [["Merchant A", "merchant_a"], ["Merchant B", "merchant_b"]]
@@ -482,7 +492,8 @@ app.get("/api/address", async (req, res) => {
 // signs with the owner key from app/.env, only for app/.env's account (the
 // shared account "Try as demo" opens). With a wallet, they go through /api/wallet/* below and
 // no server key is used.
-// Refuse owner actions that do not come from this page. A custom header
+// Refuse owner actions, wallet and escrow requests, and live payments that do
+// not come from this console's own pages. A custom header
 // cannot be sent cross-site without a CORS preflight, which this server never
 // approves, so another website open in the same browser cannot trigger them.
 const hostOf = (o) => { try { return new URL(o).host; } catch { return ""; } };
@@ -494,7 +505,7 @@ const consoleOnly = (req, res, next) => {
     ? [req.get("x-forwarded-host"), req.get("host")].includes(hostOf(origin))
     : new RegExp(`^http://(localhost|127\\.0\\.0\\.1):${PORT}$`).test(origin));
   if (req.get("x-revoke-console") !== "1" || !sameOrigin || !req.is("application/json")) {
-    return res.status(403).json({ error: "owner actions are only accepted from the Revoke console" });
+    return res.status(403).json({ error: "this request is only accepted from the Revoke console's own pages" });
   }
   next();
 };
@@ -512,6 +523,7 @@ app.use("/api/owner", consoleOnly, demoAccountOnly);
 app.use("/api/wallet", consoleOnly);
 app.use("/api/escrow", consoleOnly);
 app.use("/api/friendbot", consoleOnly);
+app.use("/api/live", consoleOnly);
 const ownerAction = (fn) => async (req, res) => {
   try {
     json(res, { tx: await fn(req.body || {}) });
@@ -547,6 +559,28 @@ app.post("/api/escrow/settle", async (req, res) => {
     const r = await asGuardian(() => relay(req.body?.xdr, guardianKp, async (c, fn, args) =>
       c === escrowId && ["accept", "dispute"].includes(fn) && trackers.has((await getDeal(args[0]).catch(() => null))?.payer)));
     json(res, { tx: r.hash });
+  } catch (e) {
+    res.status(400).json({ error: String(e?.message || e).slice(0, 300) });
+  }
+});
+
+// ---- live payments ----
+// A visitor picks an item; LIVE_ACCOUNT's agent buys it from the shop through
+// x402, and the contract approves or refuses the payment. Hosted, the agent
+// reaches the shop at the live site's public address (never the per-deploy
+// address, which sits behind Vercel's login); locally, at this console.
+const liveOrigin = (req) => {
+  if (!HOSTED) return `http://127.0.0.1:${PORT}`;
+  const prod = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  return prod ? `https://${prod}` : `${req.get("x-forwarded-proto") || req.protocol}://${req.get("host")}`;
+};
+app.post("/api/live/pay", async (req, res) => {
+  try {
+    const r = await livePay(String(req.body?.item || ""), liveOrigin(req), String(req.body?.city || ""));
+    // The next request for the live account reads the new payment at once.
+    const t = trackers.get(LIVE_ACCOUNT);
+    if (t && r.tx) { t.polledAt = 0; t.balanceCache.at = 0; }
+    json(res, r);
   } catch (e) {
     res.status(400).json({ error: String(e?.message || e).slice(0, 300) });
   }

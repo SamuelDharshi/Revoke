@@ -5,6 +5,7 @@
   "scripts": {
     "setup": "node src/setup.mjs",
     "quickstart": "node src/quickstart.mjs",
+    "hosted-setup": "node src/hosted-setup.mjs",
     "start": "node src/demo.mjs",
     "demo": "node src/demo.mjs",
     "merchants": "node src/merchants.mjs",
