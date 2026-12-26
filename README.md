@@ -42,8 +42,10 @@ signed for a smart account.
 - **Create your account** makes an account of your own, with the Varial wallet
   or a test key that the page keeps in your browser. The site's watcher
   becomes its guardian, and freezes it if its agent pays in a burst. Varial
-  signs every step of that page; in the console it does not yet sign
-  **Take out**, which the test key does (see *Limitations*).
+  signs every step of that page. It cannot sign a direct **Take out** in the
+  console, so with Varial the console takes the money out through a one-time
+  allowance, approved in two steps (run by a script on testnet, not yet
+  clicked through in Varial; see *Limitations*).
 
 The same app runs on your machine with `cd app && npm install && npm run
 explorer` at <http://localhost:4000>. `npm run quickstart && npm start` sets
@@ -78,7 +80,7 @@ agent's ordinary key without giving it the funds.
 | Agent pays x402 endpoints from the smart account | ✅ real testnet payments (hashes below) |
 | x402 facilitator that accepts Zipper delegated credentials | ✅ local, extends the official `@x402/stellar` one (see *How x402 works here*) |
 | Explorer: every agent, payment and policy change, labelled by rail, on a landing page plus owner console pages | ✅ `http://localhost:4000` (console at `/console/`) |
-| Owner console in the explorer: grant, revoke, freeze, unfreeze, accept or dispute escrow deals, add money and take it out | ✅ in **Try as demo**, with the owner key `npm run setup` wrote to `app/.env` (that account only), or signed by the owner's wallet: the browser test key, which took money out for real on the live site, or Varial (formerly Freighter), which refuses to sign *Take out* (see Limitations; Freeze and Unfreeze not yet tried in Varial); refuses requests from other websites |
+| Owner console in the explorer: grant, revoke, freeze, unfreeze, accept or dispute escrow deals, add money and take it out | ✅ in **Try as demo**, with the owner key `npm run setup` wrote to `app/.env` (that account only), or signed by the owner's wallet: the browser test key, which took money out for real on the live site, or Varial (formerly Freighter), which cannot sign a direct *Take out*, so the console takes money out through a one-time allowance instead (run by a script on testnet, not yet clicked through in Varial; Freeze and Unfreeze not yet tried in Varial); refuses requests from other websites |
 | **Create an account with a wallet** (`/console/create.html`): test XLM from friendbot, then create the account from the code already on testnet, add money, turn on escrow and give an agent an allowance, each one transaction the wallet signs | ✅ clicked through by hand in Varial on the live site on 26 December 2026, each approval by the account's owner, a team member; also run end to end by a browser test with a stand-in wallet holding a throwaway key, and on the live site with the browser test key in headless Chrome (hashes below) |
 | **Test key wallet**: no wallet to install. The page makes a Stellar key, keeps it in the browser and signs with it, for testnet only | ✅ `public/wallet.js`; it refuses other networks and other addresses, and its secret can be copied for the CLI |
 | **Live payments on the hosted site**: visitors make the site's agent pay test merchants from the site's own account (live weather from Open-Meteo, the top Hacker News story), and watch the contract refuse a payment over the cap or to a merchant not on the list | ✅ <https://revoke-stellar.vercel.app>, real testnet payments (hashes below); the owner key is not on the host |
@@ -92,7 +94,7 @@ agent's ordinary key without giving it the funds.
 | Duplicate guard: the same paid GET within 10 minutes is answered from memory instead of paying again | ✅ in the x402 client |
 | Stellar CLI plugin (`stellar revoke …`) for agent checkout and owner controls | ✅ |
 | **Setup with Node only** (`npm run quickstart`): fresh keys with friendbot XLM, an account deployed from the account code already on testnet, its allowance and escrow through the public escrow contract with a judge key of your own; then `npm start` | ✅ run end to end on testnet on 25 December 2026 (UTC) from a clean copy, account [`CBCI6AIA…`](https://stellar.expert/explorer/testnet/contract/CBCI6AIAH7JGH4THCCXQGCMPLHUUIEMXI624QIRNRBBDH4GMXJYU5A52), every transaction signed by the keys quickstart made: x402 and escrow payments, refused payments, a dispute, and the judge's refund |
-| JavaScript unit tests, and a GitHub Actions workflow that runs both test suites and builds the contracts | ✅ 35 tests, `npm test` |
+| JavaScript unit tests, and a GitHub Actions workflow that runs both test suites and builds the contracts | ✅ 37 tests, `npm test` |
 | Browser tests (`npm run test:browser`): Try as demo, every page at desktop and phone width, the wallet flow with a stand-in wallet, the test key wallet, a busy testnet, accessibility (names, contrast, keyboard focus, tap targets) | ✅ 6 suites, owner and wallet requests answered inside the test browser; pass against a console with the shared account's owner key, and against the live site (view only there, so the 3 checks that need an owner key are skipped) |
 | Live payment test (`npm run test:live`): pays on the live site from the landing page and the console, asks for two payments the contract refuses, and checks each result on the page, on Horizon and in the payments table | ✅ passes against the live site; each run spends 0.3 test XLM of the site's own account |
 | Stellar wallets other than Varial (xBull, LOBSTR, …), passkey sign-in | ❌ **not done** (the browser test key covers testnet), see *Limitations* |
@@ -155,6 +157,26 @@ for CBP3...W2UX. Signing this authorization is not possible at the moment."
 Nothing was sent, and the console now says so in plain words. The browser
 test key does sign it ([`bf76ea86…`](https://stellar.expert/explorer/testnet/tx/bf76ea863c3692b63fe2dc24018123b0a48356d78c4f91c160076f4a975fcd86),
 above). Freeze and Unfreeze have not been tried in Varial yet.
+
+Since then the console takes money out with Varial another way, through a
+one-time allowance. A key made in the page, never saved, gets test XLM for
+its fee from friendbot. The owner approves in Varial an allowance for that
+key that can pay only the owner's own address, that amount, once, within a
+day. The key authorizes the transfer as the account's Protocol 27 delegate,
+the way an agent pays, and sends it. Then the owner approves removing the
+allowance. Varial signs only two ordinary owner transactions, like the
+allowance above. This has not been clicked through in Varial yet. A script
+ran the same console API end to end on a throwaway account on 26 December
+2026, with throwaway keys standing in for the wallet and for the one-time
+key, so every step below is script-signed:
+
+| Step | Signed by | Transaction |
+|---|---|---|
+| Create account `CBU53SVN…`, with the owner as its own guardian | the stand-in owner key | [`b52c824f…`](https://stellar.expert/explorer/testnet/tx/b52c824fb608b459e7535d9adf179f9b42029e590777be976448b8ab20d860f1) |
+| Add 3 XLM | the stand-in owner key | [`56fdf573…`](https://stellar.expert/explorer/testnet/tx/56fdf573c0cf9fc3d07f21071e6729935795aeba4d8e9c09f56c39e4864131a8) |
+| One-time allowance: 1 XLM, only to the owner, once, for one day | the stand-in owner key | [`2550cbbe…`](https://stellar.expert/explorer/testnet/tx/2550cbbe9f1e74f7461b81188dc1556be7493ccafabb5f1174fd4bfac9b5e4d1) |
+| Take out 1 XLM to the owner. A second try was refused by the contract when simulated, so nothing was sent | the one-time key, which also paid the fee | [`d5166fa4…`](https://stellar.expert/explorer/testnet/tx/d5166fa4ce975656bcefc4697924c31c3f0488a790b43e7000c16ba25a9fcc01) |
+| Remove the allowance | the stand-in owner key | [`cd119aa4…`](https://stellar.expert/explorer/testnet/tx/cd119aa41cceec5aeb096cdc4b8997776823d5eaf8525f93c2460cfa8349ee50) |
 
 The run also found a bug: on the live site, the allowance's Merchants box was
 empty, so the owner pasted the two merchant addresses by hand. The box now
@@ -390,7 +412,7 @@ every step has worked. To settle the disputed deal afterwards:
 
 ```bash
 # 1. Tests
-cargo test                   # 50 contract tests (account 35, escrow 15)
+cargo test                   # 51 contract tests (account 36, escrow 15)
 (cd app && npm install && npm test)   # 35 JavaScript tests, no network
 
 # 2. App
@@ -435,7 +457,8 @@ npm run test:live -- https://revoke-stellar.vercel.app   # makes real testnet pa
 
 Six suites drive a running console in headless Chrome: Try as demo and the
 choice screen, every page at desktop and phone width, the wallet flow with a
-stand-in wallet (including *Take out* refused the way Varial refuses it), the
+stand-in wallet (including *Take out* through a one-time key, and the clean-up
+when the transfer is refused), the
 test key wallet (the page's own code signs, and the test
 checks the signatures), a busy testnet, and accessibility: every control
 named in Chrome's accessibility tree, text contrast (WCAG AA), a visible
@@ -888,7 +911,7 @@ An accessibility suite added to the browser tests found these, also fixed:
   repository, a setting you leave out is filled from `app/.env`, so give both
   or neither. Other agents are granted, shown and revoked from the console, or
   with `--agent` on the CLI.
-- **Varial: the Create page works by hand; Take out does not.** On
+- **Varial: the Create page works by hand; Take out is not tried in it yet.** On
   26 December 2026 a team member clicked the Create page through in Varial
   on the live site, approving each step in the extension (hashes above).
   Freeze and Unfreeze have not been tried in Varial yet. Browser tests
@@ -896,17 +919,19 @@ An accessibility suite added to the browser tests found these, also fixed:
   browser test key signed real transactions on the live site. Without a
   wallet, the console signs with the owner key on the server, only for the
   shared test account in Try as demo.
-- **Varial refuses to sign Take out.** Taking money out asks the owner to
-  sign the account's authorization as its Protocol 27 delegate
+- **Varial cannot sign a direct Take out.** A direct withdrawal asks the
+  owner to sign the account's authorization as its Protocol 27 delegate
   (`signAuthEntry` with the new address-bound preimage). Varial reads that
   the authorization is for the account (C…), not for its own address, and
-  refuses; the console then says that nothing was sent. The stand-in and the
-  browser test key sign it, so an account a test key owns can take money
-  out. An account made with Varial has no other way out yet: the CLI's owner
-  commands sign with `OWNER_SECRET`, and Varial does not hand out keys. (A
-  test key's secret can be copied into `OWNER_SECRET`.) A later contract
-  version could add an owner-only withdraw that needs just the owner's own
-  signature, the kind Varial gave for the allowance above.
+  refuses. With Varial the console therefore takes money out through a
+  one-time allowance: two approvals in Varial instead of one, and a key made
+  in the page that pays its own fee from friendbot (see the Varial section;
+  run by a script on testnet, not yet clicked through in Varial). The
+  browser test key signs the direct withdrawal. The CLI's owner commands
+  sign with `OWNER_SECRET`, and Varial does not hand out keys, so for an
+  account made with Varial the console is the way out. (A test key's secret
+  can be copied into `OWNER_SECRET`.) A later contract version could add an
+  owner-only withdraw that needs just the owner's own signature.
 - **Only Varial, and a test key for testnet.** xBull, LOBSTR, Rabet or a
   Ledger directly, through Stellar Wallets Kit, were not added: none could be
   tested here with the real extension, and a wallet button that was never

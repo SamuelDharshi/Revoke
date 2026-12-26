@@ -140,7 +140,7 @@ export async function launch({ patterns = [], handle } = {}) {
     body: Buffer.from(typeof body === "string" ? body : JSON.stringify(body)).toString("base64"),
   });
 
-  /** What an intercepted owner or wallet request gets back; a test may replace it. */
+  /** What an intercepted owner or wallet request gets back; a test may replace it ({ status, body } for an error). */
   page.reply = () => ({ tx: "cd".repeat(32) });
   handlers["Fetch.requestPaused"] = async (p) => {
     const url = new URL(p.request.url);
@@ -148,7 +148,8 @@ export async function launch({ patterns = [], handle } = {}) {
       let body = p.request.postData;
       try { body = body && JSON.parse(body); } catch {}
       page.calls.push({ path: url.pathname, body, header: p.request.headers["x-revoke-console"] ?? p.request.headers["X-Revoke-Console"] });
-      return fulfill(p.requestId, 200, page.reply(url.pathname, body));
+      const r = page.reply(url.pathname, body);
+      return r?.status ? fulfill(p.requestId, r.status, r.body) : fulfill(p.requestId, 200, r);
     }
     const answer = handle ? await handle(p) : null;
     if (answer) return fulfill(p.requestId, answer.code ?? 200, answer.body, answer.type);

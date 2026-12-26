@@ -1,7 +1,7 @@
 // Shared script for the owner console pages in /console/. A page holds only some
 // of the containers below; every renderer skips the ones that are missing.
 import { DEAL_OUTCOME, adminDetail, agentStatus, allowanceSummary, checkAllowance, dealsFrom, esc, isAccountId, merchantLabel, short, spentTodayAt, tok, units, untilDeadline, withAccount } from "/console-lib.js";
-import { TESTNET, testKey, walletById } from "/wallet.js";
+import { TESTNET, oneTimeKey, testKey, walletById } from "/wallet.js";
 import { itemLabel, livePay, resultHtml } from "/live.js";
 
 const $ = (id) => document.getElementById(id);
@@ -267,29 +267,75 @@ const postJSON = async (url, body) => {
 
 /** Build on the server, sign in the wallet, relay. Returns the transaction hash. */
 async function signedByWallet(action, body) {
+  // Varial signs only for its own address, so it cannot sign the account's
+  // authorization that a withdrawal needs: take the money out another way.
+  if (action === "withdraw" && wallet.w.asks !== false) return takeOutOnce(body);
   const withAcct = account ? { ...body, account } : body;
   let xdr, networkPassphrase;
   if (action === "withdraw") {
     // Two signatures: the owner's authorization for the account, then the transaction.
     const p = await postJSON("/api/wallet/withdraw/prepare", { ...withAcct, source: wallet.address });
-    toast(`<span class="muted">${wallet.w.asks === false ? "Signing the withdrawal's authorization with this browser's test key" : "Approve the withdrawal's authorization in your wallet"} (1 of 2)…</span>`, true);
-    let signature;
-    try {
-      signature = await wallet.w.signAuthEntry(p.preimage, p.networkPassphrase, wallet.address);
-    } catch (err) {
-      if (wallet.w.asks === false) throw err;
-      // The owner approves as the account's Protocol 27 delegate, so this
-      // authorization is the account's (C…). Varial signs only for its own address.
-      throw new Error(`Your wallet did not sign the withdrawal's authorization, so nothing was sent and the money stays in the account. Varial does not sign this step yet: the authorization is for the account, and Varial signs only for its own address. (The wallet said: ${err?.message || err})`);
-    }
+    toast(`<span class="muted">Signing the withdrawal's authorization with this browser's test key (1 of 2)…</span>`, true);
+    const signature = await wallet.w.signAuthEntry(p.preimage, p.networkPassphrase, wallet.address);
     ({ xdr, networkPassphrase } = await postJSON("/api/wallet/withdraw/finish", { id: p.id, signature }));
   } else {
     ({ xdr, networkPassphrase } = await postJSON("/api/wallet/prepare", { ...withAcct, action, source: wallet.address }));
   }
   toast(`<span class="muted">${wallet.w.asks === false ? `Signing the ${esc(action)} transaction with this browser's test key…` : `Approve the ${esc(action)} transaction in your wallet…`}</span>`, true);
+  return signAndSend(action, xdr, networkPassphrase);
+}
+
+/** The wallet signs a prepared transaction, and the console relays it. Returns the transaction hash. */
+async function signAndSend(action, xdr, networkPassphrase) {
   const signed = await wallet.w.signTransaction(xdr, networkPassphrase, wallet.address);
   toast(`<span class="muted">Sending ${esc(action)} to Stellar testnet…</span>`, true);
-  return (await postJSON("/api/wallet/submit", { xdr: signed })).tx;
+  return (await postJSON("/api/wallet/submit", { xdr: signed, account })).tx;
+}
+
+/**
+ * Take money out with a wallet that signs only for its own address (Varial).
+ * A key made in this page, never saved, gets test XLM for its fee. The owner
+ * approves in the wallet a one-time allowance for it: only to the owner's own
+ * address, this amount, one payment, for one day. The key then moves the
+ * money to the owner, authorizing it as the account's delegate the way an
+ * agent pays. Last, the owner approves removing the allowance.
+ */
+async function takeOutOnce({ amount, token }) {
+  const s = last.s;
+  if (s.frozen) throw new Error("Unfreeze the account first. With Varial, Take out works through a one-time agent key, and a frozen account lets no agent pay.");
+  const sym = esc((await config).tokens?.find((t) => t.contract === token)?.symbol || "XLM");
+  const key = await oneTimeKey();
+  const agent = key.publicKey();
+  const step = (n, html) => toast(`<span class="muted"><b>Take out, ${n} of 4.</b> ${html}</span>`, true);
+  const inWallet = async (action, body) => {
+    const { xdr, networkPassphrase } = await postJSON("/api/wallet/prepare", { ...body, account, action, source: wallet.address });
+    return signAndSend(action, xdr, networkPassphrase);
+  };
+  step(1, `Your wallet signs only for its own address, so the money comes out through a one-time key, ${short(agent)}, made in this page and never saved. Getting it test XLM for its fee from friendbot…`);
+  await postJSON("/api/friendbot", { address: agent });
+  step(2, `Approve in your wallet a one-time allowance for ${short(agent)}: it may pay only your own address, at most ${esc(amount)} ${sym}, once, within one day…`);
+  const granted = await inWallet("grant", { agent, budget: amount, perCall: amount, maxCalls: 1, window: 60, days: 1, merchants: [`${s.owner}:${amount}`], token });
+  let moved, failure;
+  try {
+    step(3, `The one-time key moves ${esc(amount)} ${sym} to your address…`);
+    const p = await postJSON("/api/wallet/takeout/prepare", { account, agent, amount, token });
+    const signature = await key.signPreimage(p.preimage);
+    const { xdr } = await postJSON("/api/wallet/takeout/finish", { account, agent, entry: p.entry, expiration: p.expiration, signature });
+    moved = (await postJSON("/api/wallet/submit", { xdr: key.signTransaction(xdr), account })).tx;
+  } catch (err) {
+    failure = err;
+  }
+  step(4, `Approve in your wallet removing the one-time allowance${moved ? "" : " (the money was not moved)"}…`);
+  let removed = null;
+  try {
+    removed = await inWallet("revoke", { agent });
+  } catch {} // it ends within a day anyway, pays only the owner, and its key is gone
+  const left = "The allowance was not removed: it ends within a day, can pay only your own address, and its key was never saved.";
+  if (!moved) throw new Error(`The one-time key could not move the money, so it stays in the account: ${failure?.message || failure}. ${removed ? "The one-time allowance was removed." : left}`);
+  return {
+    html: `<span class="ok">Took out ${esc(amount)} ${sym} to your address</span> · allowance approved in your wallet ${txLink(granted)} · moved by the one-time key ${txLink(moved)} · ${
+      removed ? `allowance removed ${txLink(removed)}` : esc(left)}`,
+  };
 }
 
 // ---------- owner actions ----------
@@ -326,7 +372,7 @@ async function owner(action, body = {}) {
   buttons.forEach((b) => (b.disabled = true));
   try {
     const tx = by === "wallet" ? await signedByWallet(action, body) : (await postJSON(`/api/owner/${action}`, account ? { ...body, account } : body)).tx;
-    toast(`<span class="ok">${esc(action)} confirmed</span> · ${by === "wallet" ? `signed ${signsIn()}` : "signed by this console's test key"} ${txLink(tx)}`);
+    toast(tx?.html ?? `<span class="ok">${esc(action)} confirmed</span> · ${by === "wallet" ? `signed ${signsIn()}` : "signed by this console's test key"} ${txLink(tx)}`);
   } catch (err) {
     toast(`<span class="bad">${esc(err.message)}</span>`, true);
   }
@@ -539,9 +585,12 @@ function renderSpends(spends, symbol) {
   put("spends-sum", `${spends.length} payment${spends.length === 1 ? "" : "s"} indexed, ${tok(total)} ${symbol} in total. Amounts are in ${symbol}. ${HISTORY}`);
   const el = $("spends");
   if (!el) return;
+  // A payment to the owner is money taken out through a one-time allowance.
+  const owner = last?.s?.owner;
+  const names = owner ? { ...merchantNames, [owner]: "the owner (taken out)" } : merchantNames;
   draw(el, spends.length
     ? table("<th>When</th><th>Rail</th><th>Agent</th><th>Merchant</th><th class=\"num\">Amount</th><th class=\"num\">Agent's day total</th><th>Tx</th>", newest(spends, el).map((x) =>
-      `<tr><td>${when(x.at)}</td><td><span class="pill ${x.rail === "x402" ? "ok" : x.rail === "escrow" ? "info" : "muted"}">${esc(x.rail || "…")}</span></td><td class="mono">${short(x.topics[0])}</td><td>${merchantLabel(x.topics[1], merchantNames)}</td><td class="num">${tok(x.data.amount)}</td><td class="num">${tok(x.data.day_total)}</td><td>${txLink(x.tx)}</td></tr>`).join(""))
+      `<tr><td>${when(x.at)}</td><td><span class="pill ${x.rail === "x402" ? "ok" : x.rail === "escrow" ? "info" : "muted"}">${esc(x.rail || "…")}</span></td><td class="mono">${short(x.topics[0])}</td><td>${merchantLabel(x.topics[1], names)}</td><td class="num">${tok(x.data.amount)}</td><td class="num">${tok(x.data.day_total)}</td><td>${txLink(x.tx)}</td></tr>`).join(""))
     : `<div class="empty">No payments yet. ${howToPay("<span class=\"mono\">stellar revoke pay &lt;url&gt;</span>")} ${HISTORY}</div>`);
 }
 

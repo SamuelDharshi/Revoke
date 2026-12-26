@@ -3,7 +3,7 @@
 // building the transactions the console asks a wallet to sign, and deciding
 // which signed transactions the explorer relays.
 import {
-  Address, Operation, StrKey, TransactionBuilder, authorizeEntry, buildAuthorizationEntryPreimage,
+  Address, Contract, Operation, StrKey, TransactionBuilder, authorizeEntry, buildAuthorizationEntryPreimage,
   buildWithDelegatesEntry, contract, nativeToScVal, rpc, scValToNative, xdr,
 } from "@stellar/stellar-sdk";
 import { randomBytes } from "node:crypto";
@@ -223,6 +223,9 @@ const scAddress = (v) => (v?.type === "scvAddress" ? Address.fromScAddress(v.add
  *   create   deploy the Revoke account code, owned by the transaction source
  *   fund     a token transfer from the source into a known Revoke account
  *   withdraw a token transfer out of a known Revoke account, sent by its owner
+ *   takeout  a token transfer out of a known Revoke account to its owner, sent
+ *            by another key: the account's contract decides, so it goes
+ *            through only with that key's allowance (see prepareTakeout)
  *   call     a console function on a known Revoke account
  *   open     open a new address with at most `maxStartingBalance` XLM
  * @param {Transaction} tx
@@ -266,8 +269,99 @@ export function classifyWalletTx(tx, ctx) {
     const to = scAddress(args[1]);
     if (from === tx.source && ctx.accounts.has(to)) return { kind: "fund", account: to, token: target };
     if (ctx.accounts.has(from) && ctx.accounts.get(from).owner === tx.source) return { kind: "withdraw", account: from, token: target };
-    throw new Error("token transfers are relayed only into a Revoke account, or out of one by its owner");
+    if (ctx.accounts.has(from) && to && to === ctx.accounts.get(from).owner) return { kind: "takeout", account: from, token: target };
+    throw new Error("token transfers are relayed only into a Revoke account, or out of one to its owner");
   }
   if (ctx.accounts.has(target) && CONSOLE_CALLS.includes(fn)) return { kind: "call", account: target, method: fn };
   throw new Error("only console actions on a Revoke account are relayed");
+}
+
+// ---------------------------------------------------------------- taking money out with a one-time key
+// Varial signs only for its own address, so it cannot sign the withdrawal
+// authorization above, which is the account's (C…). Instead the owner gives a
+// key made in the page a one-time allowance that may pay only the owner. That
+// key authorizes the transfer as the account's Protocol 27 delegate, as an
+// agent does for a payment, and sends it, paying its own fee. No step keeps
+// state here: the page carries the authorization entry from one to the next.
+
+const addressOf = (sc) => {
+  try {
+    return Address.fromScAddress(sc).toString();
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Check that an authorization entry asks for nothing but a take-out:
+ * `token.transfer(account, owner, amount)` with `amount` above 0, authorized
+ * by the account itself, calling nothing else. Pure: no network.
+ * @returns {{token: string, amount: bigint}}
+ */
+export function checkTakeoutEntry(entry, { account, owner, tokens }) {
+  const c = entry?.credentials;
+  const cred = c?.type === "sorobanCredentialsAddressV2" ? c.addressV2 : c?.type === "sorobanCredentialsAddress" ? c.address : null;
+  if (!cred || addressOf(cred.address) !== account || cred.signature?.type !== "scvVoid") {
+    throw new Error("the authorization must be the account's own, with no signature yet");
+  }
+  const fn = entry.rootInvocation?.function;
+  if (fn?.type !== "sorobanAuthorizedFunctionTypeContractFn") throw new Error("only a token transfer can be taken out");
+  const { contractAddress, functionName, args = [] } = fn.contractFn;
+  const token = addressOf(contractAddress);
+  if (!tokens.has(token) || String(functionName) !== "transfer" || args.length !== 3) {
+    throw new Error("only a transfer of XLM, USDC or the console's token can be taken out");
+  }
+  if (scAddress(args[0]) !== account || scAddress(args[1]) !== owner) throw new Error("a take-out goes only from the account to its owner");
+  const amount = args[2]?.type === "scvI128" ? BigInt(scValToNative(args[2])) : 0n;
+  if (amount <= 0n) throw new Error("the amount must be more than 0");
+  if ((entry.rootInvocation.subInvocations || []).length) throw new Error("a take-out calls nothing else");
+  return { token, amount };
+}
+
+/** Step 1: build the transfer from `account` to its `owner`, sent by `agent`, and return the authorization the agent signs. */
+export async function prepareTakeout(account, owner, agent, token, amount) {
+  const tx = await transfer(agent, token, account, owner, amount);
+  if (rpc.Api.isSimulationError(tx.simulation)) throw new Error(`taking it out would fail: ${simReason(tx.simulation.error)}`);
+  const entry = (tx.simulationData?.result?.auth || []).find((e) => addressOf((e.credentials.addressV2 ?? e.credentials.address)?.address) === account);
+  if (!entry) throw new Error("the transfer needs no authorization from the account; refusing to continue");
+  const expiration = (await server.getLatestLedger()).sequence + 60; // about 5 minutes
+  const delegated = buildWithDelegatesEntry({ entry, validUntilLedgerSeq: expiration, delegates: [{ address: agent }] });
+  const preimage = buildAuthorizationEntryPreimage(delegated, expiration, PASSPHRASE);
+  return { entry: entry.toXDR("base64"), expiration, preimage: preimage.toXDR("base64") };
+}
+
+/** Step 2: check the entry, put the agent's signature in, simulate, and return the transaction for the agent to sign. */
+export async function finishTakeout({ account, owner, agent, entry: entryXdr, expiration, signature: sig, tokens }) {
+  let entry;
+  try {
+    entry = xdr.SorobanAuthorizationEntry.fromXDR(String(entryXdr || ""), "base64");
+  } catch {
+    throw new Error("the authorization entry is not valid");
+  }
+  checkTakeoutEntry(entry, { account, owner, tokens });
+  const until = Number(expiration);
+  const latest = (await server.getLatestLedger()).sequence;
+  if (!Number.isInteger(until) || until <= latest) throw new Error("this take-out has expired; start it again");
+  if (until > latest + 120) throw new Error("the authorization must end within 10 minutes");
+  const raw = String(sig || "");
+  const signature = /^[0-9a-f]{128}$/i.test(raw) ? Buffer.from(raw, "hex") : Buffer.from(raw, "base64");
+  if (signature.length !== 64) throw new Error("the one-time key did not return a signature");
+  const signed = await authorizeEntry(
+    buildWithDelegatesEntry({ entry, validUntilLedgerSeq: until, delegates: [{ address: agent }] }),
+    async () => ({ signature, publicKey: agent }), // the SDK checks it against the payload
+    until, PASSPHRASE, agent,
+  );
+  const { contractAddress, args } = entry.rootInvocation.function.contractFn;
+  const call = new Contract(addressOf(contractAddress)).call("transfer", ...args);
+  const op = Operation.invokeHostFunction({ func: call.body.invokeHostFunctionOp.hostFunction, auth: [signed] });
+  const tx = new TransactionBuilder(await server.getAccount(agent), { fee: "10000", networkPassphrase: PASSPHRASE })
+    .addOperation(op).setTimeout(300).build();
+  try {
+    return (await server.prepareTransaction(tx)).toXDR();
+  } catch (e) {
+    const s = String(e?.message || e);
+    // The account's __check_auth said no: no live allowance for this key, over it, or frozen.
+    if (/Error\(Auth, InvalidAction\)/.test(s)) throw new Error("the account refused the one-time key: it has no allowance for this amount, or the account is frozen");
+    throw new Error(`taking it out would fail: ${simReason(s)}`);
+  }
 }

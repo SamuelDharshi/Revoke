@@ -31,8 +31,8 @@ import { findBursts, recentSpends } from "./watch.mjs";
 import { buildGrant, fund as fundAsOwner, send, withdraw as withdrawAsOwner } from "./revokeClient.mjs";
 import { getDeal, relay } from "./escrow.mjs";
 import {
-  acceptWasmHash, acceptedHashes, addressInfo, builder, classifyWalletTx, finishWithdraw, isRevokeAccount,
-  prepareCreate, prepareFund, prepareOpen, prepareWithdraw, sendAs, tokenBalance, view, wasmHashOf,
+  acceptWasmHash, acceptedHashes, addressInfo, builder, classifyWalletTx, finishTakeout, finishWithdraw, isRevokeAccount,
+  prepareCreate, prepareFund, prepareOpen, prepareTakeout, prepareWithdraw, sendAs, tokenBalance, view, wasmHashOf,
 } from "./accounts.mjs";
 
 // ---- anomaly rules (override with env) ----
@@ -778,6 +778,39 @@ app.post("/api/wallet/withdraw/finish", async (req, res) => {
   }
 });
 
+// Taking money out with a one-time key, for wallets that sign only for their
+// own address (Varial): the owner has given `agent`, a key made in the page,
+// an allowance to pay the owner once; the page signs with that key.
+const oneTimeKeyOf = (agent, owner) => {
+  if (!StrKey.isValidEd25519PublicKey(String(agent))) throw new Error("the one-time key must be a Stellar address (G…)");
+  if (agent === owner) throw new Error("the one-time key must not be the owner");
+  return agent;
+};
+app.post("/api/wallet/takeout/prepare", async (req, res) => {
+  try {
+    const { agent, amount, token } = req.body || {};
+    const t = await trackerFor(req);
+    const { owner } = await t.roles(true);
+    json(res, { ...(await prepareTakeout(t.id, owner, oneTimeKeyOf(agent, owner), tokenOf(token), amount)), networkPassphrase: PASSPHRASE });
+  } catch (e) {
+    fail(res, e);
+  }
+});
+app.post("/api/wallet/takeout/finish", async (req, res) => {
+  try {
+    const b = req.body || {};
+    const t = await trackerFor(req);
+    const { owner } = await t.roles(true);
+    const xdr = await finishTakeout({
+      account: t.id, owner, agent: oneTimeKeyOf(b.agent, owner), entry: b.entry, expiration: b.expiration, signature: b.signature,
+      tokens: new Set(knownTokens().map((k) => k.contract)),
+    });
+    json(res, { xdr, networkPassphrase: PASSPHRASE });
+  } catch (e) {
+    fail(res, e);
+  }
+});
+
 async function submit(tx) {
   const sent = await server.sendTransaction(tx);
   if (sent.status === "ERROR") throw new Error(`the network rejected the transaction (${sent.errorResult?.result?.type || "error"})`);
@@ -793,6 +826,8 @@ async function submit(tx) {
 app.post("/api/wallet/submit", async (req, res) => {
   try {
     const tx = TransactionBuilder.fromXDR(String(req.body?.xdr || ""), PASSPHRASE);
+    // Hosted, this instance may not follow the page's account yet.
+    if (StrKey.isValidContract(String(req.body?.account || ""))) await track(String(req.body.account)).catch(() => null);
     const accounts = new Map();
     for (const t of trackers.values()) accounts.set(t.id, { owner: (await t.roles().catch(() => ({}))).owner });
     const kind = classifyWalletTx(tx, {

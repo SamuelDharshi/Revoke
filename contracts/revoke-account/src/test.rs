@@ -435,6 +435,35 @@ fn each_agent_has_its_own_rate_limit() {
     assert!(!pay(&t, &agent2, &t.shop, 1));
 }
 
+/// Take out with a wallet that signs only for its own address (Varial): the
+/// owner gives a fresh key a one-time allowance that may pay only the owner.
+/// The key moves the money to the owner once, and nowhere else.
+#[test]
+fn one_time_allowance_to_the_owner_takes_money_out_once() {
+    let t = setup();
+    let once = t.env.register(AlwaysSigns, ());
+    let mut m = Map::new(&t.env);
+    m.set(t.owner.clone(), 250);
+    t.env.mock_all_auths();
+    client(&t).grant(
+        &once,
+        &Grant { token: t.token.clone(), daily_budget: 250, per_call_cap: 250, merchants: m, expires_at: NOW + 86_400, max_calls: 1, window_secs: 60 },
+    );
+    t.env.set_auths(&[]);
+    assert!(!pay(&t, &once, &t.shop, 250)); // only to the owner
+    assert!(!pay(&t, &once, &t.owner, 251)); // no more than the allowance
+    assert!(pay(&t, &once, &t.owner, 250));
+    assert_eq!(bal(&t, &t.owner), 250);
+    assert!(!pay(&t, &once, &t.owner, 1)); // once
+    t.env.ledger().with_mut(|l| l.timestamp = NOW + 61);
+    assert!(!pay(&t, &once, &t.owner, 1)); // a minute later too: its budget is spent
+    t.env.mock_all_auths();
+    client(&t).revoke(&once);
+    t.env.set_auths(&[]);
+    assert!(client(&t).get_grant(&once).is_none());
+    assert_eq!(bal(&t, &t.acct), 1_000_000 - 250);
+}
+
 #[test]
 fn revoking_one_agent_leaves_the_others_paying() {
     let t = setup();

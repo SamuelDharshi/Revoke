@@ -4,11 +4,14 @@
 // so nothing is signed or sent. The fake connects as the shared test account's
 // real owner address (read from the console), so the console treats it as the
 // owner: not installed, wrong network, connect, Freeze and Grant through the
-// wallet, Take out refused the way Varial refuses it, reconnecting on reload,
+// wallet, Take out through a one-time key (Varial signs only for its own
+// address, so it refuses the account's authorization), reconnecting on reload,
 // switching accounts in the wallet, disconnecting, opening the account a
 // wallet owns, and the phone header.
 //
 //   node test/browser/wallet.mjs [base-url]      (default http://localhost:4000)
+import { createHash } from "node:crypto";
+import { Account, Keypair, Networks, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
 import { consoleInfo, launch, reporter, sleep } from "./cdp.mjs";
 
 const base = (process.argv[2] || "http://localhost:4000").replace(/\/$/, "");
@@ -43,17 +46,36 @@ try {
     };
   })();`;
   let vendorLoads = 0;
+  const funded = []; // addresses the page asked friendbot for (answered here)
+  let refuseTakeout = false; // while set, the server refuses to finish a take-out
   page = await launch({
-    patterns: ["*/vendor/varial-sdk.js"],
+    patterns: ["*/vendor/varial-sdk.js", "*/api/friendbot"],
     handle: (p) => {
+      if (p.request.url.endsWith("/api/friendbot")) {
+        funded.push(JSON.parse(p.request.postData || "{}").address);
+        return { body: { exists: true, xlm: "100000000000" } };
+      }
       if (!p.request.url.endsWith("/vendor/varial-sdk.js")) return null;
       vendorLoads++;
       return { body: FAKE, type: "text/javascript" };
     },
   });
-  page.reply = (path) => (path === "/api/wallet/prepare" ? { xdr: "UNSIGNED", networkPassphrase: "Test SDF Network ; September 2015" }
-    : path === "/api/wallet/withdraw/prepare" ? { id: "test", preimage: "AAAA", networkPassphrase: "Test SDF Network ; September 2015" }
-      : { tx: "cd".repeat(32) });
+  // The transaction the server would hand the one-time key to sign: any valid one will do.
+  const toSign = new TransactionBuilder(new Account(Keypair.random().publicKey(), "1"), { fee: "100", networkPassphrase: Networks.TESTNET })
+    .addOperation(Operation.bumpSequence({ bumpTo: "2" })).setTimeout(0).build().toXDR();
+  page.reply = (path) => (path === "/api/wallet/prepare" ? { xdr: "UNSIGNED", networkPassphrase: Networks.TESTNET }
+    : path === "/api/wallet/withdraw/prepare" ? { id: "test", preimage: "AAAA", networkPassphrase: Networks.TESTNET }
+      : path === "/api/wallet/takeout/prepare" ? { entry: "ENTRY", expiration: 4242, preimage: "AAAA", networkPassphrase: Networks.TESTNET }
+        : path === "/api/wallet/takeout/finish" ? (refuseTakeout ? { status: 400, body: { error: "the account refused the one-time key" } } : { xdr: toSign, networkPassphrase: Networks.TESTNET })
+          : { tx: "cd".repeat(32) });
+  const signedBy = (xdr, key) => {
+    try {
+      const tx = TransactionBuilder.fromXDR(xdr, Networks.TESTNET);
+      return tx.signatures.length === 1 && Keypair.fromPublicKey(key).verify(tx.hash(), tx.signatures[0].signature);
+    } catch {
+      return false;
+    }
+  };
   const { js, until } = page;
   const go = async (path) => {
     await page.go(base + path);
@@ -110,17 +132,56 @@ try {
   check(!calls.some((c) => c.path.startsWith("/api/owner/")), "freeze: no server-key route used");
   check((await toast()).includes("signed in your wallet"), "freeze: toast says signed in your wallet");
 
-  // 5b. Take out: the wallet refuses the account's authorization, as Varial does.
-  // The console says so, and sends nothing.
+  // 5b. Take out with Varial, which signs only for its own address: a key made
+  // in the page gets test XLM, the wallet approves a one-time allowance for it
+  // (only to the owner's own address), the key moves the money, and the wallet
+  // approves removing the allowance. Every request is answered here.
   calls.length = 0;
   await js(`(() => { const f = document.getElementById("money"); f.amount.value = "1"; })()`);
   await js(`document.getElementById("withdraw").click()`);
   await js(`document.getElementById("withdraw").click()`);
-  check(await until(`document.getElementById("toast").innerText.includes("did not sign")`), "take out refused: says the wallet did not sign", await toast());
-  check((await toast()).includes("nothing was sent") && (await toast()).includes("money stays in the account"), "take out refused: says nothing was sent and the money stays", await toast());
-  const auth = (await fakeLog()).find((x) => x.auth);
-  check(auth && auth.auth === "AAAA" && auth.opts.address === OWNER, "take out refused: the wallet was asked to sign the account's authorization", JSON.stringify(auth));
-  check(calls.some((c) => c.path === "/api/wallet/withdraw/prepare") && !calls.some((c) => /\/(finish|submit)$/.test(c.path) || c.path.startsWith("/api/owner/")), "take out refused: nothing finished, submitted or signed by a server key", JSON.stringify(calls.map((c) => c.path)));
+  check(await until(`document.getElementById("toast").innerText.includes("Took out 1")`, 30000), "take out: done through a one-time key (intercepted)", await toast());
+  const grant = calls.find((c) => c.path === "/api/wallet/prepare" && c.body.action === "grant");
+  const KEY = grant?.body.agent;
+  check(/^G[A-Z2-7]{55}$/.test(KEY || "") && KEY !== OWNER, "take out: a new one-time key, not the owner", KEY);
+  check(funded.length === 1 && funded[0] === KEY, "take out: friendbot funds the one-time key for its fee", JSON.stringify(funded));
+  check(grant.body.source === OWNER && JSON.stringify(grant.body.merchants) === JSON.stringify([`${OWNER}:1`]) && grant.body.budget === "1" &&
+    grant.body.perCall === "1" && grant.body.maxCalls === 1 && grant.body.days === 1, "take out: the wallet is asked for an allowance only to the owner's own address, 1 at most, once, for one day", JSON.stringify(grant.body));
+  const tprep = calls.find((c) => c.path === "/api/wallet/takeout/prepare");
+  const tfin = calls.find((c) => c.path === "/api/wallet/takeout/finish");
+  check(tprep?.body.agent === KEY && tprep.body.amount === "1" && tprep.body.account === TRY, "take out: prepared for the one-time key and this account", JSON.stringify(tprep?.body));
+  const sigOk = (() => {
+    try {
+      return Keypair.fromPublicKey(KEY).verify(createHash("sha256").update(Buffer.from("AAAA", "base64")).digest(), Buffer.from(tfin.body.signature, "base64"));
+    } catch {
+      return false;
+    }
+  })();
+  check(tfin?.body.agent === KEY && tfin.body.entry === "ENTRY" && tfin.body.expiration === 4242 && sigOk, "take out: the one-time key signed the authorization in the page", JSON.stringify(tfin?.body));
+  const subs = calls.filter((c) => c.path === "/api/wallet/submit");
+  check(subs.length === 3 && subs[0].body.xdr === "SIGNED:UNSIGNED" && signedBy(subs[1].body.xdr, KEY) && subs[2].body.xdr === "SIGNED:UNSIGNED",
+    "take out: allowance and removal signed in the wallet, the transfer by the one-time key", JSON.stringify(subs.map((c) => String(c.body.xdr).slice(0, 20))));
+  const revoke = calls.find((c) => c.path === "/api/wallet/prepare" && c.body.action === "revoke");
+  check(revoke?.body.agent === KEY && revoke.body.source === OWNER, "take out: the wallet is asked to remove the one-time allowance", JSON.stringify(revoke?.body));
+  const at = (c) => calls.indexOf(c);
+  check(at(grant) < at(tprep) && at(tprep) < at(tfin) && at(tfin) < at(revoke), "take out: allowance, then the transfer, then the removal", JSON.stringify(calls.map((c) => c.body?.action || c.path)));
+  check(!(await fakeLog()).some((x) => x.auth), "take out: the wallet is never asked to sign the account's authorization");
+  check(!calls.some((c) => c.path.startsWith("/api/owner/") || c.path.startsWith("/api/wallet/withdraw/")), "take out: no server-key route, no owner-signed withdrawal", JSON.stringify(calls.map((c) => c.path)));
+  check(/allowance removed/.test(await toast()), "take out: says the allowance was removed", await toast());
+  await page.shot("wallet-take-out");
+
+  // 5c. The transfer is refused after the allowance was approved: the money
+  // stays, and the wallet is still asked to remove the allowance.
+  calls.length = 0;
+  refuseTakeout = true;
+  await sleep(4500); // let the confirm click from 5b expire
+  await js(`document.getElementById("withdraw").click()`);
+  await js(`document.getElementById("withdraw").click()`);
+  check(await until(`document.getElementById("toast").innerText.includes("could not move the money")`, 30000), "take out refused: says the key could not move the money", await toast());
+  check((await toast()).includes("stays in the account") && (await toast()).includes("The one-time allowance was removed"), "take out refused: the money stays and the allowance was removed", await toast());
+  check(calls.some((c) => c.path === "/api/wallet/prepare" && c.body.action === "revoke") && calls.filter((c) => c.path === "/api/wallet/submit").length === 2,
+    "take out refused: only the allowance and its removal were sent", JSON.stringify(calls.map((c) => c.body?.action || c.path)));
+  refuseTakeout = false;
 
   // 6. A reload reconnects without a prompt.
   const asked = (await fakeLog()).filter((x) => x === "requestAccess").length;

@@ -162,6 +162,29 @@ export const testKey = {
   },
 };
 
+/**
+ * A Stellar key that lives only in this page's memory, for one task: it is
+ * never saved, and its secret never leaves this function. Taking money out
+ * with Varial uses one (see takeOutOnce in console.js).
+ */
+export async function oneTimeKey() {
+  const S = await stellarSdk();
+  const kp = S.Keypair.random();
+  return {
+    publicKey: () => kp.publicKey(),
+    /** The base64 signature of sha256(preimage), for a Soroban authorization. */
+    async signPreimage(preimage) {
+      return toBase64(kp.sign(new Uint8Array(await crypto.subtle.digest("SHA-256", fromBase64(preimage)))));
+    },
+    /** Sign a testnet transaction that this key sends. */
+    signTransaction(xdr) {
+      const tx = S.TransactionBuilder.fromXDR(xdr, TESTNET);
+      tx.sign(kp);
+      return tx.toXDR();
+    },
+  };
+}
+
 /** Every wallet the console knows, Varial first. */
 export const WALLETS = [varial, testKey];
 export const walletById = (id) => WALLETS.find((w) => w.id === id) || varial;

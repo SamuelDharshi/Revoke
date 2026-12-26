@@ -394,7 +394,9 @@ test("wallet relay: accepts each console transaction and names its kind", () => 
   assert.throws(() => kind(txOf(me, create({ args: [addr(other), addr(guardian)] }))), /owner must be the wallet/);
   assert.throws(() => kind(txOf(me, create({ args: [addr(me)] }))), /owner must be the wallet/);
   assert.throws(() => kind(txOf(me, sdk.Operation.createAccount({ destination: guardian, startingBalance: "50" }))), /more than 5 XLM/);
-  assert.throws(() => kind(txOf(other, transfer(XLM_SAC, mine, other))), /out of one by its owner/); // not the owner
+  assert.throws(() => kind(txOf(other, transfer(XLM_SAC, mine, other))), /out of one to its owner/); // not the owner, nor to the owner
+  // A one-time key sends a transfer to the owner: relayed, and the account's contract decides.
+  assert.deepEqual(kind(txOf(other, transfer(XLM_SAC, mine, me))), { kind: "takeout", account: mine, token: XLM_SAC });
   assert.throws(() => kind(txOf(me, transfer(XLM_SAC, me, other))), /only into a Revoke account/);
   assert.throws(() => kind(txOf(me, transfer(TOKEN, me, mine))), /only console actions/); // unknown token
   assert.throws(() => kind(txOf(me, call(mine, "upgrade", []))), /only console actions/);
@@ -406,6 +408,42 @@ test("wallet relay: accepts each console transaction and names its kind", () => 
   assert.throws(() => kind(sponsored), /transaction's source account/);
   const bump = sdk.TransactionBuilder.buildFeeBumpTransaction(Keypair.random(), "200", txOf(me, call(mine, "grant", [])), sdk.Networks.TESTNET);
   assert.throws(() => kind(bump), /fee-bump/);
+});
+
+test("take-out: a one-time key's authorization may only move money from the account to its owner", async () => {
+  const { checkTakeoutEntry } = await import("../src/accounts.mjs");
+  const owner = Keypair.random().publicKey();
+  const other = Keypair.random().publicKey();
+  const mine = StrKey.encodeContract(Buffer.alloc(32, 3));
+  const ctx = { account: mine, owner, tokens: new Set([XLM_SAC]) };
+  const a = (x) => new Address(x).toScVal();
+  const i128 = (n) => sdk.nativeToScVal(n, { type: "i128" });
+  const entry = ({ creds = addressCreds(mine), token = XLM_SAC, fn = "transfer", args = [a(mine), a(owner), i128(10n)], sub = [] } = {}) =>
+    new xdr.SorobanAuthorizationEntry({
+      credentials: creds,
+      rootInvocation: new xdr.SorobanAuthorizedInvocation({
+        function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+          new xdr.InvokeContractArgs({ contractAddress: new Address(token).toScAddress(), functionName: fn, args }),
+        ),
+        subInvocations: sub,
+      }),
+    });
+  assert.deepEqual(checkTakeoutEntry(entry(), ctx), { token: XLM_SAC, amount: 10n });
+  // The page carries the entry as XDR between the two steps.
+  assert.equal(checkTakeoutEntry(xdr.SorobanAuthorizationEntry.fromXDR(entry().toXDR("base64"), "base64"), ctx).amount, 10n);
+  assert.throws(() => checkTakeoutEntry(entry({ creds: addressCreds(StrKey.encodeContract(Buffer.alloc(32, 4))) }), ctx), /account's own/);
+  assert.throws(() => checkTakeoutEntry(entry({ creds: xdr.SorobanCredentials.sorobanCredentialsSourceAccount() }), ctx), /account's own/);
+  const signedCreds = xdr.SorobanCredentials.sorobanCredentialsAddress(new xdr.SorobanAddressCredentials({
+    address: new Address(mine).toScAddress(), nonce: 1n, signatureExpirationLedger: 100, signature: xdr.ScVal.scvSymbol("x"),
+  }));
+  assert.throws(() => checkTakeoutEntry(entry({ creds: signedCreds }), ctx), /no signature yet/);
+  assert.throws(() => checkTakeoutEntry(entry({ args: [a(mine), a(other), i128(10n)] }), ctx), /only from the account to its owner/);
+  assert.throws(() => checkTakeoutEntry(entry({ args: [a(other), a(owner), i128(10n)] }), ctx), /only from the account to its owner/);
+  assert.throws(() => checkTakeoutEntry(entry({ token: USDC_SAC }), ctx), /only a transfer of/);
+  assert.throws(() => checkTakeoutEntry(entry({ fn: "approve" }), ctx), /only a transfer of/);
+  assert.throws(() => checkTakeoutEntry(entry({ args: [a(mine), a(owner)] }), ctx), /only a transfer of/);
+  assert.throws(() => checkTakeoutEntry(entry({ args: [a(mine), a(owner), i128(0n)] }), ctx), /more than 0/);
+  assert.throws(() => checkTakeoutEntry(entry({ sub: [entry().rootInvocation] }), ctx), /calls nothing else/);
 });
 
 test("buildGrant: the allowance's token must be one this console knows", () => {
