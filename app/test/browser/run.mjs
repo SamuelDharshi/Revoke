@@ -9,9 +9,10 @@
 // on any account. With SHOTS=<folder> set, screenshots are saved there.
 // live.mjs (npm run test:live) is not run here: it makes real testnet payments.
 import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { consoleInfo, findChrome } from "./cdp.mjs";
+import { consoleInfo, findChrome, sweepProfiles } from "./cdp.mjs";
 
 const base = (process.argv[2] || "http://localhost:4000").replace(/\/$/, "");
 const here = dirname(fileURLToPath(import.meta.url));
@@ -35,6 +36,14 @@ for (const suite of suites) {
   const run = spawnSync(process.execPath, [join(here, suite), base], { stdio: "inherit" });
   results.push({ suite, ok: run.status === 0, s: Math.round((Date.now() - started) / 1000) });
   console.log("");
+}
+// On some Windows machines Chrome takes minutes to let go of a test profile:
+// wait up to 3 minutes for it, so that a run leaves nothing behind.
+const waiting = await sweepProfiles();
+if (waiting) {
+  console.log(`waiting for Chrome to let go of ${waiting} test profile${waiting > 1 ? "s" : ""}…`);
+  const left = await sweepProfiles({ wait: 180_000 });
+  console.log(left ? `${left} still in use in ${tmpdir()}: the next run deletes them\n` : "deleted\n");
 }
 for (const x of results) console.log(`${x.ok ? "PASS" : "FAIL"}  ${x.suite} (${x.s}s)`);
 const failed = results.filter((x) => !x.ok).length;

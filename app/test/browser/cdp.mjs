@@ -9,7 +9,7 @@
 // Needs Node 22 (fetch, WebSocket) and Chrome, Chromium or Edge. Set CHROME to
 // the browser's path if it is not found.
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
@@ -60,11 +60,37 @@ export async function consoleInfo(base) {
 }
 
 /**
+ * Delete throwaway profiles that earlier tests could not remove, and return
+ * how many are left. Only Windows needs this: there Chrome can take minutes
+ * to let go of a profile's files after it closes. A profile in use keeps its
+ * lockfile open, so deleting that file fails and the profile is left alone;
+ * one changed in the last 5 seconds may be another run's, still starting.
+ * With `wait`, keeps trying for up to that many milliseconds.
+ */
+export async function sweepProfiles({ wait = 0 } = {}) {
+  if (process.platform !== "win32") return 0;
+  const list = () => { try { return readdirSync(tmpdir()).filter((n) => n.startsWith("revoke-browser-")); } catch { return []; } };
+  for (const end = Date.now() + wait; ; await sleep(5000)) {
+    for (const name of list()) {
+      const dir = join(tmpdir(), name);
+      try {
+        if (Date.now() - statSync(dir).mtimeMs < 5000) continue;
+        rmSync(join(dir, "lockfile"), { force: true }); // throws while its Chrome runs
+        rmSync(dir, { recursive: true, force: true });
+      } catch {} // still in use: try again later
+    }
+    const left = list().length;
+    if (!left || Date.now() >= end) return left;
+  }
+}
+
+/**
  * Start Chrome and open a page. `handle(params)` may answer other requests
  * matched by `patterns` (return { code, body, type }) or let them through
  * (return nothing).
  */
 export async function launch({ patterns = [], handle } = {}) {
+  await sweepProfiles();
   const profile = mkdtempSync(join(tmpdir(), "revoke-browser-"));
   const args = [
     "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check",
@@ -174,19 +200,29 @@ export async function launch({ patterns = [], handle } = {}) {
     writeFileSync(join(process.env.SHOTS, `${name}.png`), Buffer.from(data, "base64"));
   };
   page.close = async () => {
-    try { ws.close(); } catch {}
     const exited = new Promise((r) => (chrome.exitCode !== null ? r() : chrome.once("exit", r)));
-    // On Windows, end the whole process tree while its parent still runs:
-    // killed first, the parent leaves its helpers holding the profile folder.
-    if (process.platform === "win32") {
-      try { execFileSync("taskkill", ["/PID", String(chrome.pid), "/T", "/F"], { stdio: "ignore" }); } catch {}
+    // Ask Chrome to close itself first, so it can let go of the profile's
+    // files. (On some Windows machines that still takes minutes: then the
+    // profile stays, and the next test run deletes it.)
+    try { ws.send(JSON.stringify({ id: ++id, method: "Browser.close" })); } catch {}
+    if (process.platform !== "win32") await Promise.race([exited, sleep(5000)]);
+    // Windows refuses to delete files still in use, so trying is the test.
+    const removed = async (ms) => {
+      for (const end = Date.now() + ms; existsSync(profile) && Date.now() < end; await sleep(250)) {
+        try { rmSync(profile, { recursive: true, force: true }); } catch {}
+      }
+      return !existsSync(profile);
+    };
+    let gone = await removed(5000);
+    if (chrome.exitCode === null) { // not closed: end the whole process tree
+      if (process.platform === "win32") {
+        try { execFileSync("taskkill", ["/PID", String(chrome.pid), "/T", "/F"], { stdio: "ignore" }); } catch {}
+      }
+      chrome.kill();
     }
-    chrome.kill();
-    await Promise.race([exited, sleep(3000)]);
-    // Then remove the throwaway profile, trying for up to 5 seconds.
-    for (let i = 0; i < 20 && existsSync(profile); i++) {
-      try { rmSync(profile, { recursive: true, force: true }); } catch { await sleep(250); }
-    }
+    try { ws.close(); } catch {}
+    if (!gone) gone = await removed(5000);
+    if (!gone) console.log(`note: Chrome is still closing, so ${profile} stays for now (the next test run deletes it)`);
   };
   return page;
 }
