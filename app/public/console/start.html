@@ -44,14 +44,14 @@
     <p class="app-account" id="account-pick"></p>
   </div>
   <div class="console">
-<h3><svg aria-hidden="true"><use href="#spark"/></svg>Who does what</h3>
+<h2><svg aria-hidden="true"><use href="#spark"/></svg>Who does what</h2>
     <div class="who">
       <div class="card"><p class="role">Owner</p><p>The person or company whose money it is. Sets each agent's allowance, watches the spending and can stop it.</p></div>
       <div class="card"><p class="role">Agent developer</p><p>Builds the AI agent. Swaps <code>fetch</code> for Revoke's paying version, and the agent can buy things by itself.</p></div>
       <div class="card"><p class="role">Merchant</p><p>Sells an API. Keeps the official x402 middleware and a price, points it at Revoke's facilitator (the official one rejects smart-account payments), and gets paid by agents. Can also sell through escrow.</p></div>
     </div>
 
-    <h3 id="owner"><svg aria-hidden="true"><use href="#spark"/></svg>As the owner</h3>
+    <h2 id="owner"><svg aria-hidden="true"><use href="#spark"/></svg>As the owner</h2>
     <ol class="do">
       <li><b>Create and fund the account</b>, one of two ways. <b>With your wallet:</b> open <a href="/console/create.html">Create account</a>, connect Varial and follow the steps: test XLM, create the account, add money, turn on escrow, give your agent an allowance. You approve each transaction in the wallet; no Rust, Stellar CLI or key import is needed. <b>For a full local setup:</b> run <code>npm run setup</code> once. It creates the keys, deploys an account on testnet (the shared test account that <b>Try as demo</b> opens on this console), puts 100 XLM in it and gives a test agent a first allowance. Either way the money stays in the account; the agent never holds it.</li>
       <li><b>Sign in with your wallet.</b> Install <a target="_blank" rel="noopener" href="https://varialwallet.com/">Varial</a> (the Stellar Development Foundation's browser wallet, formerly Freighter), add the owner account to it, switch it to <b>Testnet</b> and press <b>Connect wallet</b> at the top of this page. Every grant, revoke, freeze and unfreeze then opens the wallet for you to approve, and the explorer only relays the signed transaction. An account you made on the Create page is already owned by your wallet. For the account <code>npm run setup</code> made, the owner is the key it created; import its secret from <span class="mono">app/.env</span> into the wallet yourself and never paste it anywhere else. Without a wallet connected, this console signs with that key itself, for that account only (<b>Try as demo</b>).</li>
@@ -62,7 +62,7 @@
       <li><b>Move money</b> in or out on the <a href="/console/">Overview</a> with your wallet (<b>Add money</b>, <b>Take out</b>; taking out asks the wallet twice: once to authorize the account, once for the transaction). For the account in <span class="mono">app/.env</span>, also from the command line: <code>stellar revoke fund 10</code> or <code>stellar revoke withdraw 10</code>.</li>
     </ol>
 
-    <h3 id="developer"><svg aria-hidden="true"><use href="#spark"/></svg>As an agent developer</h3>
+    <h2 id="developer"><svg aria-hidden="true"><use href="#spark"/></svg>As an agent developer</h2>
     <p class="sub">Use <code>payingFetch()</code> from <span class="mono">src/pay.mjs</span> wherever the agent calls a paid API.</p>
     <div class="codebox"><pre><code id="code-pay">import { payingFetch } from &quot;./src/pay.mjs&quot;;
 
@@ -89,7 +89,7 @@ const r = await escrowFetch(&quot;http://localhost:4021/escrow/weather&quot;);
 // { check: ({ status, text }) =&gt; reason or null }.</code></pre><button type="button" class="copy" data-copy-from="code-escrow">Copy</button></div>
     <p class="sub">From the terminal: <code>stellar revoke pay --escrow http://localhost:4021/escrow/weather</code>.</p>
 
-    <h3 id="mcp"><svg aria-hidden="true"><use href="#spark"/></svg>In Claude, Cursor or another MCP client</h3>
+    <h2 id="mcp"><svg aria-hidden="true"><use href="#spark"/></svg>In Claude, Cursor or another MCP client</h2>
     <p class="sub">The Revoke MCP server (<span class="mono">src/mcp.mjs</span>) gives a model four tools: <code>revoke_status</code> (what it may still spend today), <code>revoke_pay</code> (pay an x402 price), <code>revoke_pay_escrow</code> (buy through escrow, check the answer, accept or dispute) and <code>revoke_deal</code> (look up a deal). It signs as the agent and the account's rules decide every payment, so a model that is confused or tricked cannot spend past the allowance.</p>
     <div class="codebox"><pre><code id="code-mcp">{
   &quot;mcpServers&quot;: {
@@ -106,7 +106,7 @@ const r = await escrowFetch(&quot;http://localhost:4021/escrow/weather&quot;);
     <p class="sub">This is the server entry the MCP apps use: Claude Desktop (<span class="mono">claude_desktop_config.json</span>), Cursor (<span class="mono">.cursor/mcp.json</span>) or Claude Code (<span class="mono">.mcp.json</span>). Run <code>npm install</code> in <span class="mono">app/</span> first, and keep the agent's secret out of shared files. Optional: <code>REVOKE_MAX_PAYMENT</code>, the most it will pay at once (default 5 tokens).</p>
     <p class="sub">Escrow purchases send the accept or dispute through this console, so keep <code>npm run explorer</code> running; the account must be one it tracks (made on its Create page, or opened in it once). Or set <code>ESCROW_RELAY</code>. Tested with the MCP SDK's own stdio client, the way these apps start a server; not yet tried inside Claude Desktop or Cursor.</p>
 
-    <h3 id="merchant"><svg aria-hidden="true"><use href="#spark"/></svg>As a merchant</h3>
+    <h2 id="merchant"><svg aria-hidden="true"><use href="#spark"/></svg>As a merchant</h2>
     <p class="sub">Nothing new to learn: the middleware is the official one, unchanged. The facilitator has to understand Revoke accounts; this repository's is in <span class="mono">src/facilitator.mjs</span>.</p>
     <div class="codebox"><pre><code id="code-merchant">import { paymentMiddleware, x402ResourceServer } from &quot;@x402/express&quot;;
 import { ExactStellarScheme } from &quot;@x402/stellar/exact/server&quot;;
@@ -128,7 +128,7 @@ app.get(&quot;/escrow/weather&quot;,
                  price: 5_000_000n, judges: [JUDGE_ADDRESS] }),   // 0.5 of the token
   (req, res) =&gt; res.json({ forecast: &quot;…&quot;, servedAt: new Date().toISOString() }));</code></pre><button type="button" class="copy" data-copy-from="code-escrow-sell">Copy</button></div>
 
-    <h3 id="cli"><svg aria-hidden="true"><use href="#spark"/></svg>Command line</h3>
+    <h2 id="cli"><svg aria-hidden="true"><use href="#spark"/></svg>Command line</h2>
     <p class="sub">Run <code>npm link</code> once in <span class="mono">app/</span> and the Stellar CLI picks up <code>stellar revoke</code>. Without it, use <code>npm run revoke -- status</code> and so on.</p>
     <div class="codebox"><pre><code id="code-cli">stellar revoke status                      Grant, today&#x27;s spend and freeze state
 stellar revoke pay &lt;url&gt;                   Agent checkout: pay an x402 endpoint from the Revoke account
@@ -148,7 +148,7 @@ stellar revoke dispute &lt;id&gt;                Owner: lock the deal for the ju
 stellar revoke claim &lt;id&gt;                  Anyone: release an undisputed deal to the merchant after its deadline
 stellar revoke judge &lt;id&gt; refund|pay       Judge (JUDGE_SECRET): decide a disputed deal</code></pre><button type="button" class="copy" data-copy-from="code-cli">Copy</button></div>
 
-    <h3 id="missing"><svg aria-hidden="true"><use href="#spark"/></svg>Not built yet</h3>
+    <h2 id="missing"><svg aria-hidden="true"><use href="#spark"/></svg>Not built yet</h2>
     <ul class="do">
       <li><b>A hosted agent for your own account.</b> On the live site, the agent pays only from the site's own account, and the watcher looks about every 5 minutes rather than all the time. To have an agent pay from your own account, run it yourself: the CLI, the MCP server or <code>payingFetch</code>. Try as demo is view only there, because the owner key never goes on the host.</li>
       <li><b>A public facilitator.</b> The live site's shop settles its own payments, and <code>npm run facilitator</code> runs one as a service on your machine. Nobody hosts one for other merchants yet.</li>

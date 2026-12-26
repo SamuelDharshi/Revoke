@@ -91,7 +91,7 @@ agent's ordinary key without giving it the funds.
 | Stellar CLI plugin (`stellar revoke …`) for agent checkout and owner controls | ✅ |
 | **Setup with Node only** (`npm run quickstart`): fresh keys with friendbot XLM, an account deployed from the account code already on testnet, its allowance and escrow through the public escrow contract with a judge key of your own; then `npm start` | ✅ run end to end on testnet on 25 December 2026 (UTC) from a clean copy, account [`CBCI6AIA…`](https://stellar.expert/explorer/testnet/contract/CBCI6AIAH7JGH4THCCXQGCMPLHUUIEMXI624QIRNRBBDH4GMXJYU5A52), every transaction signed by the keys quickstart made: x402 and escrow payments, refused payments, a dispute, and the judge's refund |
 | JavaScript unit tests, and a GitHub Actions workflow that runs both test suites and builds the contracts | ✅ 35 tests, `npm test` |
-| Browser tests (`npm run test:browser`): Try as demo, every page at desktop and phone width, the wallet flow with a stand-in wallet, the test key wallet, a busy testnet | ✅ 5 suites, owner and wallet requests answered inside the test browser; pass against a console with the shared account's owner key, and against the live site (view only there, so the 3 checks that need an owner key are skipped) |
+| Browser tests (`npm run test:browser`): Try as demo, every page at desktop and phone width, the wallet flow with a stand-in wallet, the test key wallet, a busy testnet, accessibility (names, contrast, keyboard focus, tap targets) | ✅ 6 suites, owner and wallet requests answered inside the test browser; pass against a console with the shared account's owner key, and against the live site (view only there, so the 3 checks that need an owner key are skipped) |
 | Stellar wallets other than Varial (xBull, LOBSTR, …), passkey sign-in | ❌ **not done** (the browser test key covers testnet), see *Limitations* |
 | **MPP payments** | ❌ **not done**, see *Limitations* |
 | **Noir proof that a payment followed the policy** | ❌ **not done** |
@@ -395,10 +395,13 @@ cd app && npm run test:browser                  # against a console on http://lo
 npm run test:browser -- https://revoke-stellar.vercel.app
 ```
 
-Five suites drive a running console in headless Chrome: Try as demo and the
+Six suites drive a running console in headless Chrome: Try as demo and the
 choice screen, every page at desktop and phone width, the wallet flow with a
 stand-in wallet, the test key wallet (the page's own code signs, and the test
-checks the signatures), and a busy testnet. Every owner and wallet request is
+checks the signatures), a busy testnet, and accessibility: every control
+named in Chrome's accessibility tree, text contrast (WCAG AA), a visible
+focus ring that Tab never loses, nothing left under the sticky header, and
+tap targets on a phone. Every owner and wallet request is
 answered inside the test browser, so no test sends a transaction. On
 a console without the shared account's owner key (a fresh clone, the hosted
 copy), the checks that need that key are reported as skipped. Needs Chrome,
@@ -779,6 +782,21 @@ Letting the live site pay, guard accounts and sign without a wallet found:
 - An alert for a burst that was frozen later, by the scheduled check or by
   hand, said "past activity, not acted on". It now says it was frozen
   afterwards, and links the freeze.
+
+An accessibility suite added to the browser tests found these, also fixed:
+
+- The landing page's "Connect an agent" button was dark text on a dark
+  panel, and almost could not be seen.
+- The console redrew its tables every 5 seconds even when nothing had
+  changed. That threw keyboard focus out of the page each time. It now
+  redraws only what changed, and gives focus back to the same control.
+- The lime focus ring could not be seen on the lime and light sections, and
+  the Create page's radio buttons showed no focus at all.
+- Tabbing backwards could leave the focused control under the sticky header.
+  On phones the console's header, three rows tall, stayed on screen; it now
+  scrolls away.
+- Console headings skipped from h1 to h3, and the step numbers and the
+  Create page's locked steps had text below 4.5:1 contrast.
 
 ## Limitations
 

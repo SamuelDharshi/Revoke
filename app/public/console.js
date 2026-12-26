@@ -5,9 +5,28 @@ import { TESTNET, testKey, walletById } from "/wallet.js";
 import { itemLabel, livePay, resultHtml } from "/live.js";
 
 const $ = (id) => document.getElementById(id);
+// The page redraws itself every 5 seconds. draw() leaves a part alone when its
+// HTML has not changed (so a list that is open stays open), and when it has,
+// gives keyboard focus back to the same control in the new HTML, so a refresh
+// never throws a keyboard user out of the page.
+const drawn = new WeakMap(); // element -> [the HTML drawn, the browser's copy of it]
+const FOCUSABLE = "a[href], button, input, select, textarea, [tabindex]";
+function draw(el, html) {
+  const was = drawn.get(el);
+  if (was && was[0] === html && was[1] === el.innerHTML) return;
+  const active = document.activeElement;
+  const had = active !== el && el.contains(active) ? active : null;
+  const same = had?.outerHTML;
+  const at = had ? [...el.querySelectorAll(FOCUSABLE)].indexOf(had) : -1;
+  el.innerHTML = html;
+  drawn.set(el, [html, el.innerHTML]);
+  if (!had) return;
+  const all = [...el.querySelectorAll(FOCUSABLE)];
+  (all.find((x) => x.outerHTML === same) || all[Math.min(at, all.length - 1)])?.focus({ preventScroll: true });
+}
 const put = (id, html) => {
   const el = $(id);
-  if (el) el.innerHTML = html;
+  if (el) draw(el, html);
   return el;
 };
 const when = (t) => new Date(t).toLocaleString();
@@ -114,10 +133,10 @@ async function renderAccountPick() {
   const mine = (id) => owned.list.some((a) => a.id === id) || (id === current && wallet && last.s.owner === wallet.address);
   const label = (id) => (id === cfg.tryAccount ? "Try as demo" : mine(id) ? "your account" : "account");
   const ids = [...new Set([current, ...owned.list.map((a) => a.id), cfg.tryAccount].filter(isAccountId))];
-  el.innerHTML = `${current === cfg.tryAccount ? tryNote(last.s) : ""}<label class="pick">Account <select id="account-select">${ids.map((id) =>
+  draw(el, `${current === cfg.tryAccount ? tryNote(last.s) : ""}<label class="pick">Account <select id="account-select">${ids.map((id) =>
     `<option value="${esc(id)}"${id === current ? " selected" : ""}>${esc(short(id))} · ${esc(label(id))}</option>`).join("")}</select></label>
     <a class="mono" target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/contract/${esc(current)}">${esc(short(current))} ↗</a>
-    · <a href="/console/create.html">Create a new account</a>`;
+    · <a href="/console/create.html">Create a new account</a>`);
   $("account-select").onchange = (ev) => openAccount(ev.target.value);
 }
 
@@ -141,14 +160,14 @@ function renderWallet() {
   const el = $("wallet");
   if (!el) return;
   if (!wallet) {
-    el.innerHTML = `<button type="button" class="wallet-btn" data-wallet="connect">Connect wallet</button>`;
+    draw(el, `<button type="button" class="wallet-btn" data-wallet="connect">Connect wallet</button>`);
     return;
   }
   const role = walletRole(wallet.address);
   const cls = role === "owner" ? "ok" : role === "guardian" ? "warn" : "bad";
   const key = wallet.w.id === testKey.id
     ? `<button type="button" class="wallet-key" data-testkey="panel" aria-label="This browser's test key: copy or forget it" title="This browser's test key">test key</button>` : "";
-  el.innerHTML = `<span class="wallet-on" title="${esc(wallet.address)}"><span class="mono">${short(wallet.address)}</span>${role ? `<span class="pill ${cls}">${esc(role)}</span>` : ""}${key}<button type="button" class="wallet-x" data-wallet="disconnect" aria-label="Disconnect wallet" title="Disconnect">×</button></span>`;
+  draw(el, `<span class="wallet-on" title="${esc(wallet.address)}"><span class="mono">${short(wallet.address)}</span>${role ? `<span class="pill ${cls}">${esc(role)}</span>` : ""}${key}<button type="button" class="wallet-x" data-wallet="disconnect" aria-label="Disconnect wallet" title="Disconnect">×</button></span>`);
 }
 
 /** Where the connected wallet signs, for the messages below. */
@@ -400,7 +419,7 @@ function render(s, e) {
 
   put("status", `<span class="dot ${s.frozen ? "bad" : "ok"}"></span><b class="${s.frozen ? "bad" : "ok"}">${s.frozen ? "Frozen" : "Active"}</b><span class="muted net">· Testnet${s.syncing ? " · syncing history…" : ""}</span>`);
   document.querySelectorAll("[data-contract]").forEach((el) => {
-    el.innerHTML = `<a class="mono" target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/contract/${esc(e.contractId)}">${short(e.contractId)} ↗</a>`;
+    draw(el, `<a class="mono" target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/contract/${esc(e.contractId)}">${short(e.contractId)} ↗</a>`);
   });
   const banner = $("banner");
   if (banner) banner.hidden = !s.frozen;
@@ -442,7 +461,7 @@ function renderDeals(deals, now, cfg) {
   put("escrow-sum", cfg
     ? `${deals.length} deal${deals.length === 1 ? "" : "s"}, ${closed.length} settled. Judge <span class="mono" title="${esc(cfg.judge)}">${short(cfg.judge)}</span>, ${esc(cfg.window_secs)}s to complain, escrow contract <a class="mono" target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/contract/${esc(cfg.contract)}">${short(cfg.contract)} ↗</a>.`
     : "Escrow is not set up for this account.");
-  el.innerHTML = deals.length
+  draw(el, deals.length
     ? table("<th>Deal</th><th>Agent</th><th>Merchant</th><th class=\"num\">Amount</th><th>Status</th><th>Deadline / outcome</th><th>Transactions</th><th></th>",
       newest(deals, el).map((d) => {
         const last = d.history[d.history.length - 1];
@@ -455,7 +474,7 @@ function renderDeals(deals, now, cfg) {
         return `<tr><td>#${esc(d.id)}</td><td class="mono">${short(d.agent)}</td><td>${merchantLabel(d.merchant, merchantNames)}</td><td class="num">${tok(d.amount)}</td>
           <td><span class="pill ${DEAL_PILL[d.status]}">${esc(d.status)}</span></td><td>${outcome}</td><td class="mono">${txs}</td><td class="acts">${acts}</td></tr>`;
       }).join(""))
-    : `<div class="empty">No escrow deals yet. ${howToPay("<span class=\"mono\">stellar revoke pay --escrow &lt;url&gt;</span>")}</div>`;
+    : `<div class="empty">No escrow deals yet. ${howToPay("<span class=\"mono\">stellar revoke pay --escrow &lt;url&gt;</span>")}</div>`);
 }
 
 function renderAgents(agents, status, events, now, deals = []) {
@@ -464,7 +483,7 @@ function renderAgents(agents, status, events, now, deals = []) {
   if (!el || el.querySelector("[data-armed]")) return;
   const compact = el.dataset.view === "compact";
   if (!agents.length) {
-    el.innerHTML = `<div class="empty">No agents yet.${compact ? "" : " Give one an allowance below."}</div>`;
+    draw(el, `<div class="empty">No agents yet.${compact ? "" : " Give one an allowance below."}</div>`);
     return;
   }
   const rows = agents.map((a) => {
@@ -490,19 +509,19 @@ function renderAgents(agents, status, events, now, deals = []) {
       <td>${merchants}</td><td>${expires}</td>
       <td class="acts"><button type="button" data-edit="${esc(a.agent)}">Edit</button><button type="button" class="danger" data-revoke="${esc(a.agent)}">Revoke</button></td></tr>`;
   }).join("");
-  el.innerHTML = compact
+  draw(el, compact
     ? table("<th>Agent</th><th>Status</th><th>Spent today</th><th>Expires</th>", rows, "compact")
-    : table("<th>Agent</th><th>Status</th><th>Spent today</th><th class=\"num\">Per payment</th><th>Rate limit</th><th>Merchants · today / cap</th><th>Expires</th><th></th>", rows);
+    : table("<th>Agent</th><th>Status</th><th>Spent today</th><th class=\"num\">Per payment</th><th>Rate limit</th><th>Merchants · today / cap</th><th>Expires</th><th></th>", rows));
 }
 
 function renderAlerts(alerts) {
   const el = $("alerts");
   if (!el) return;
-  el.innerHTML = alerts.length
+  draw(el, alerts.length
     ? table("<th>When</th><th>Rule</th><th>What</th><th>Action</th>", newest(alerts, el).map((a) =>
       `<tr><td>${when(a.at)}</td><td><span class="pill warn">${esc(a.rule)}</span></td><td>${esc(a.message)}</td><td>${
         a.freezeTx ? `Auto-frozen ${txLink(a.freezeTx)}` : a.freezeError ? `<span class="bad">freeze failed</span>` : a.note ? `${esc(a.note)}${a.frozenTx ? ` ${txLink(a.frozenTx)}` : ""}` : "alert only"}</td></tr>`).join(""))
-    : `<div class="empty">No unusual spending detected.</div>`;
+    : `<div class="empty">No unusual spending detected.</div>`);
 }
 
 function renderSpends(spends, symbol) {
@@ -510,19 +529,19 @@ function renderSpends(spends, symbol) {
   put("spends-sum", `${spends.length} payment${spends.length === 1 ? "" : "s"} indexed, ${tok(total)} ${symbol} in total. Amounts are in ${symbol}.`);
   const el = $("spends");
   if (!el) return;
-  el.innerHTML = spends.length
+  draw(el, spends.length
     ? table("<th>When</th><th>Rail</th><th>Agent</th><th>Merchant</th><th class=\"num\">Amount</th><th class=\"num\">Agent's day total</th><th>Tx</th>", newest(spends, el).map((x) =>
       `<tr><td>${when(x.at)}</td><td><span class="pill ${x.rail === "x402" ? "ok" : x.rail === "escrow" ? "info" : "muted"}">${esc(x.rail || "…")}</span></td><td class="mono">${short(x.topics[0])}</td><td>${merchantLabel(x.topics[1], merchantNames)}</td><td class="num">${tok(x.data.amount)}</td><td class="num">${tok(x.data.day_total)}</td><td>${txLink(x.tx)}</td></tr>`).join(""))
-    : `<div class="empty">No payments yet. ${howToPay("<span class=\"mono\">stellar revoke pay &lt;url&gt;</span>")}</div>`;
+    : `<div class="empty">No payments yet. ${howToPay("<span class=\"mono\">stellar revoke pay &lt;url&gt;</span>")}</div>`);
 }
 
 function renderPolicy(events) {
   const el = $("admin");
   if (!el) return;
-  el.innerHTML = events.length
+  draw(el, events.length
     ? table("<th>When</th><th>Event</th><th>Detail</th><th>Tx</th>", newest(events, el).map((x) =>
       `<tr><td>${when(x.at)}</td><td>${esc(x.kind)}</td><td class="mono">${esc(adminDetail(x))}</td><td>${txLink(x.tx)}</td></tr>`).join(""))
-    : `<div class="empty">None yet.</div>`;
+    : `<div class="empty">None yet.</div>`);
 }
 
 let choosing = false;
@@ -539,7 +558,7 @@ function showChooser() {
   const host = document.querySelector(".console");
   if (!host || !["tiles", "agents", "spends", "deals", "alerts"].some((id) => $(id))) return;
   host.insertAdjacentHTML("afterbegin", `<section id="chooser">
-    <h3><svg aria-hidden="true"><use href="#spark"/></svg>Open an account</h3>
+    <h2><svg aria-hidden="true"><use href="#spark"/></svg>Open an account</h2>
     <div class="tiles">
       <div class="tile"><div class="k">Have an account?</div><div class="v go"><button type="button" class="link" data-wallet="connect">Connect wallet →</button></div><div class="k">Opens the account your wallet owns</div></div>
       <div class="tile"><div class="k">New here?</div><div class="v go"><a href="/console/create.html">Create your account →</a></div><div class="k">With Varial, or a test key in this browser</div></div>
