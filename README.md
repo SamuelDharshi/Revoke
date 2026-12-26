@@ -66,7 +66,7 @@ agent's ordinary key without giving it the funds.
 
 | Piece | Status |
 |---|---|
-| Smart account with Zipper delegated auth: grant, scope, expire, revoke | ✅ deployed, 30 contract tests |
+| Smart account with Zipper delegated auth: grant, scope, expire, revoke | ✅ deployed, 35 contract tests |
 | Policies: daily budget, per-call cap, **on-chain sliding-window rate limit**, merchant allowlist with per-merchant daily caps, single allowed token | ✅ enforced in `__check_auth` |
 | Several agents per account, each with its own allowance | ✅ |
 | Classic Stellar assets through their Stellar Asset Contract, including ones that need trustlines (`npm run setup -- --asset …`) | ✅ native XLM, and TESTDOLLAR, a test asset with trustlines like USDC, both paid end to end (hashes below) |
@@ -354,7 +354,7 @@ every step has worked. To settle the disputed deal afterwards:
 
 ```bash
 # 1. Tests
-cargo test                   # 45 contract tests (account 30, escrow 15)
+cargo test                   # 50 contract tests (account 35, escrow 15)
 (cd app && npm install && npm test)   # 27 JavaScript tests, no network
 
 # 2. App

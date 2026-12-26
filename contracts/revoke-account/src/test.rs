@@ -369,6 +369,101 @@ fn guardian_can_be_replaced() {
     assert!(client(&t).frozen());
 }
 
+#[test]
+fn the_guardian_alone_cannot_unfreeze_or_grant() {
+    let t = setup();
+    t.env.mock_all_auths();
+    client(&t).freeze(&t.guardian);
+    // Only the guardian signs: the owner's signature is missing.
+    t.env.mock_auths(&[MockAuth {
+        address: &t.guardian,
+        invoke: &MockAuthInvoke { contract: &t.acct, fn_name: "unfreeze", args: ().into_val(&t.env), sub_invokes: &[] },
+    }]);
+    assert!(client(&t).try_unfreeze().is_err());
+    assert!(client(&t).frozen());
+    let g = client(&t).get_grant(&t.agent).unwrap();
+    let bigger = Grant { daily_budget: 400_000, ..g };
+    t.env.mock_auths(&[MockAuth {
+        address: &t.guardian,
+        invoke: &MockAuthInvoke { contract: &t.acct, fn_name: "grant", args: (t.agent.clone(), bigger.clone()).into_val(&t.env), sub_invokes: &[] },
+    }]);
+    assert!(client(&t).try_grant(&t.agent, &bigger).is_err());
+    assert_eq!(client(&t).get_grant(&t.agent).unwrap().daily_budget, 500);
+}
+
+/// A second agent on the same account, with its own allowance at the shop.
+fn second_agent(t: &T, daily_budget: i128, max_calls: u32) -> Address {
+    let agent2 = t.env.register(AlwaysSigns, ());
+    let mut m = Map::new(&t.env);
+    m.set(t.shop.clone(), 1_000);
+    t.env.mock_all_auths();
+    client(t).grant(
+        &agent2,
+        &Grant { token: t.token.clone(), daily_budget, per_call_cap: daily_budget.min(200), merchants: m, expires_at: NOW + 3600, max_calls, window_secs: if max_calls > 0 { 60 } else { 0 } },
+    );
+    t.env.set_auths(&[]);
+    agent2
+}
+
+#[test]
+fn each_agent_has_its_own_budget() {
+    let t = setup(); // the first agent: 500 a day, 300 of it at the shop
+    let agent2 = second_agent(&t, 100, 0);
+    assert!(pay(&t, &t.agent, &t.shop, 200));
+    assert!(pay(&t, &t.agent, &t.shop, 100));
+    // The first agent's 300 does not use up the second agent's budget,
+    // and the second cannot borrow from the first's unused 200.
+    assert!(pay(&t, &agent2, &t.shop, 100));
+    assert!(!pay(&t, &agent2, &t.shop, 1));
+    assert_eq!(client(&t).spent_today(&t.agent), 300);
+    assert_eq!(client(&t).spent_today(&agent2), 100);
+    assert_eq!(client(&t).spent_today_at(&t.agent, &t.shop), 300);
+    assert_eq!(client(&t).spent_today_at(&agent2, &t.shop), 100);
+    assert_eq!(bal(&t, &t.shop), 400);
+}
+
+#[test]
+fn each_agent_has_its_own_rate_limit() {
+    let t = setup();
+    grant_with(&t, 2, 60); // the first agent: 2 payments a minute
+    let agent2 = second_agent(&t, 500, 1); // the second: 1 a minute
+    assert!(pay(&t, &t.agent, &t.shop, 1));
+    assert!(pay(&t, &t.agent, &t.shop, 1));
+    assert!(!pay(&t, &t.agent, &t.shop, 1));
+    // The first agent's two payments do not count against the second.
+    assert!(pay(&t, &agent2, &t.shop, 1));
+    assert!(!pay(&t, &agent2, &t.shop, 1));
+}
+
+#[test]
+fn revoking_one_agent_leaves_the_others_paying() {
+    let t = setup();
+    let agent2 = second_agent(&t, 100, 0);
+    t.env.mock_all_auths();
+    client(&t).revoke(&t.agent);
+    t.env.set_auths(&[]);
+    assert!(!pay(&t, &t.agent, &t.shop, 10));
+    assert!(pay(&t, &agent2, &t.shop, 10));
+    assert!(client(&t).get_grant(&agent2).is_some());
+}
+
+#[test]
+fn freeze_stops_every_agent_at_once() {
+    let t = setup();
+    let agent2 = second_agent(&t, 100, 0);
+    t.env.mock_all_auths();
+    client(&t).freeze(&t.guardian);
+    t.env.set_auths(&[]);
+    assert!(!pay(&t, &t.agent, &t.shop, 10));
+    assert!(!pay(&t, &agent2, &t.shop, 10));
+    t.env.mock_all_auths();
+    client(&t).unfreeze();
+    t.env.set_auths(&[]);
+    // Unfreezing gives both agents their allowances back, unchanged.
+    assert!(pay(&t, &t.agent, &t.shop, 10));
+    assert!(pay(&t, &agent2, &t.shop, 10));
+}
+
 // ---------------- escrow payments ----------------
 
 use crate::EscrowCfg;
