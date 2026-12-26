@@ -40,7 +40,7 @@ first payment.
 | A user's own agent runs on their machine | The live site's agent pays only from the site's own account | A hosted agent runner, or a one-click deploy template |
 | Merchants need a Revoke-aware facilitator | Ordinary x402 facilitators reject delegated auth, and the live site's shop settles only its own sales | Host the standalone facilitator for testnet merchants |
 | Not on npm | Developers copy files today | Publish after a name check and a review of the exports |
-| Varial not yet clicked through | Varial users are the main audience; the browser test key is for testnet only | Click through with Varial, then add wallets through Stellar Wallets Kit one by one, each tested with the real extension |
+| Varial refuses to sign Take out | Varial users are the main audience. Varial signed every Create page step by hand, but it signs authorizations only for its own address, so an account made with Varial cannot take money out yet; the browser test key is for testnet only | An owner-only withdraw in the next contract version (only the owner's own signature, which Varial gives), then wallets through Stellar Wallets Kit one by one, each tested with the real extension |
 | No passkeys | Outside testnet, many users have no browser wallet | A passkey account contract (WebAuthn checks) |
 | Testnet, unaudited | No real money until audited | Audit before mainnet |
 

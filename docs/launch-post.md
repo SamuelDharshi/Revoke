@@ -71,9 +71,11 @@ see the README.
 
 ### Status
 
-Stellar testnet only, not audited. The account creation page and wallet
-withdrawals were tested end to end with a stand-in wallet, not yet with
-Varial itself. Only Varial is supported. Not yet on npm. Every on-chain
-claim in the README links to a testnet transaction.
+Stellar testnet only, not audited. The account creation page was clicked
+through by hand in Varial on the live site, each step approved in the
+extension. Taking money out works with the browser's test key; Varial
+refuses to sign it, because the authorization is the smart account's, not
+the wallet's own address. Only Varial is supported. Not yet on npm. Every
+on-chain claim in the README links to a testnet transaction.
 
 https://github.com/SamuelDharshi/Revoke
