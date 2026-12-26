@@ -462,7 +462,7 @@ function renderAlerts(alerts) {
   el.innerHTML = alerts.length
     ? table("<th>When</th><th>Rule</th><th>What</th><th>Action</th>", newest(alerts, el).map((a) =>
       `<tr><td>${when(a.at)}</td><td><span class="pill warn">${esc(a.rule)}</span></td><td>${esc(a.message)}</td><td>${
-        a.freezeTx ? `Auto-frozen ${txLink(a.freezeTx)}` : a.freezeError ? `<span class="bad">freeze failed</span>` : a.note ? esc(a.note) : "alert only"}</td></tr>`).join(""))
+        a.freezeTx ? `Auto-frozen ${txLink(a.freezeTx)}` : a.freezeError ? `<span class="bad">freeze failed</span>` : a.note ? `${esc(a.note)}${a.frozenTx ? ` ${txLink(a.frozenTx)}` : ""}` : "alert only"}</td></tr>`).join(""))
     : `<div class="empty">No unusual spending detected.</div>`;
 }
 

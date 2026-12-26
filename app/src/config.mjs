@@ -82,6 +82,8 @@ export const LIVE_START_LEDGER = 6451125;
 export const LIVE_AGENT = "GB52U3TVHVTWDVQK4TROLIGFZ2QN3KV7ZFN7A3OEXQPMVFGVTWLGN6Q3";
 /** The facilitator that pays the fee for the live site's payments, so they are labelled x402. */
 export const LIVE_FACILITATOR = "GA22ZKQMCMEAOGE5AY7OLWD7FP5BHTYBFI33DF6GMQAOSWEFGSL2RPEN";
+/** The live site's watcher: guardian of accounts created there (it can freeze, never spend). */
+export const LIVE_WATCHER = "GADHTB5WX73XSQVF4IRCGDXPJOPWH7V4RNCAWWYI5YTOVKXK32BUDIRB";
 /** Stellar Asset Contracts: native XLM, and Circle's testnet USDC. */
 export const XLM_SAC = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 export const USDC_SAC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";

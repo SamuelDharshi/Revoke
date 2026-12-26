@@ -54,7 +54,7 @@
     <div class="table-wrap" id="deals"></div>
 
     <h3 id="alerts-head"><svg aria-hidden="true"><use href="#spark"/></svg>Alerts</h3>
-    <p class="sub">The watcher runs inside the explorer. By default it raises a <b>burst</b> alert when one agent makes 3 payments within 60 seconds, and freezes the account with the guardian key if the burst happened in the last 5 minutes. It only warns for the rest: a <b>budget</b> alert at 80% of an agent's daily budget, a <b>repeat</b> alert when an agent pays the same merchant the same amount 4 times within 30 minutes (a slow loop), and a <b>dispute</b> alert when an escrow deal is disputed.</p>
+    <p class="sub">The watcher runs inside the explorer. By default it raises a <b>burst</b> alert when one agent makes 3 payments within 60 seconds, and freezes the account with the guardian key if the burst happened in the last 5 minutes. On the live site, where nothing runs between visits, a scheduled check also looks about every 5 minutes and freezes for a burst in the last 30 minutes, on accounts whose guardian is the site's watcher. It only warns for the rest: a <b>budget</b> alert at 80% of an agent's daily budget, a <b>repeat</b> alert when an agent pays the same merchant the same amount 4 times within 30 minutes (a slow loop), and a <b>dispute</b> alert when an escrow deal is disputed.</p>
     <div class="table-wrap" id="alerts"></div>
 
     <h3 id="policy"><svg aria-hidden="true"><use href="#spark"/></svg>Policy changes</h3>

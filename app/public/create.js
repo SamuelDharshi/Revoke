@@ -189,7 +189,7 @@ function render() {
   } else {
     body("create", `<p>This deploys a new account from the Revoke contract code already on testnet (code <span class="mono">${esc(String(cfg.wasmHash || "").slice(0, 8))}…</span>). Your wallet becomes its owner and pays the network fee, a few hundredths of an XLM.</p>
       ${cfg.watcher ? `<fieldset class="choice"><legend>Guardian</legend>
-        <label><input type="radio" name="guardian" value="watcher" checked><span>This console's watcher <span class="mono">${esc(short(cfg.watcher))}</span> may freeze the account when it sees a burst of payments. It can never spend.</span></label>
+        <label><input type="radio" name="guardian" value="watcher" checked><span>This console's watcher <span class="mono">${esc(short(cfg.watcher))}</span> may freeze the account when it sees a burst of payments. It can never spend.${cfg.watchEvery ? ` On this site it looks ${esc(cfg.watchEvery)}.` : ""}</span></label>
         <label><input type="radio" name="guardian" value="self"><span>No watcher: only you can freeze.</span></label></fieldset>`
         : `<p class="muted">This console has no watcher key, so you will be the account's only guardian.</p>`}
       <div class="row"><button type="button" class="primary" data-act="create"${s.xlm ? disabled() : " disabled"}>Create my account</button></div>`);

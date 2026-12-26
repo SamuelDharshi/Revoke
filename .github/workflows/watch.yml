@@ -1,0 +1,24 @@
+# Runs the live site's watcher. Nothing runs on Vercel between requests, so
+# this asks revoke-stellar.vercel.app to look for bursts every 5 minutes
+# (GitHub can start a scheduled run late). It holds no secrets: the site holds
+# the watcher key, which can freeze accounts that chose it, and never spend.
+name: watch
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: watch
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ask the live site's watcher to look
+        run: |
+          if out=$(curl -sS --fail-with-body --max-time 90 https://revoke-stellar.vercel.app/api/watch); then
+            echo "$out"
+          else
+            echo "::warning::the live site's watcher did not answer: $out"
+          fi

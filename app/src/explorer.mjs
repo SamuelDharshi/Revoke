@@ -12,19 +12,22 @@
 //
 //   npm run explorer   →  http://localhost:4000
 //
-// Hosted on Vercel (server.mjs), the same app runs as one function with no
-// keys: nothing listens or polls in the background, each request for events
-// catches up first, and the index lives in the instance's temp folder.
+// Hosted on Vercel (server.mjs), the same app runs as one function, with no
+// owner key: nothing listens or polls in the background, each request for
+// events catches up first, and the index lives in the instance's temp folder.
+// There, a scheduled job calls GET /api/watch to run the watcher (below), and
+// src/shop.mjs makes the live site's payments.
 import express from "express";
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { StrKey, scValToNative, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Keypair, StrKey, scValToNative, TransactionBuilder } from "@stellar/stellar-sdk";
 import {
-  ACCOUNT_WASM_HASH, DEFAULT_JUDGE, ESCROW_CONTRACT, LIVE_ACCOUNT, LIVE_AGENT, LIVE_FACILITATOR, LIVE_START_LEDGER, PASSPHRASE, ROOT, TOKEN_SYMBOL,
+  ACCOUNT_WASM_HASH, DEFAULT_JUDGE, ESCROW_CONTRACT, LIVE_ACCOUNT, LIVE_AGENT, LIVE_FACILITATOR, LIVE_START_LEDGER, LIVE_WATCHER, PASSPHRASE, ROOT, TOKEN_SYMBOL,
   TRY_ACCOUNT, TRY_AGENT, TRY_FACILITATOR, TRY_MERCHANTS, TRY_START_LEDGER, fromUnits, key, knownTokens, optional, publicKeyOf, server, symbolOf,
 } from "./config.mjs";
 import { CITIES, catalog, liveOn, livePay, mountShop, shopFacilitator } from "./shop.mjs";
+import { findBursts, recentSpends } from "./watch.mjs";
 import { buildGrant, fund as fundAsOwner, send, withdraw as withdrawAsOwner } from "./revokeClient.mjs";
 import { getDeal, relay } from "./escrow.mjs";
 import {
@@ -44,6 +47,10 @@ const POLL_MS = 6000;
 // Only freeze for spending this recent. Older bursts (for example when the
 // index is rebuilt from history) are recorded as alerts but never acted on.
 const FREEZE_MAX_AGE_S = Number(process.env.FREEZE_MAX_AGE_S || 300);
+// The scheduled check (GET /api/watch) runs only every few minutes, and a
+// scheduled job can start late, so it acts on bursts up to 30 minutes old.
+const WATCH_MAX_AGE_S = Number(process.env.WATCH_MAX_AGE_S || 1800);
+const WATCH_LEDGERS = Math.ceil(WATCH_MAX_AGE_S / 5) + 20; // testnet closes a ledger about every 5 seconds
 const MAX_ACCOUNTS = Number(process.env.MAX_ACCOUNTS || 25);
 /** The most XLM the console will help an owner send to open an agent's address. */
 const MAX_OPEN_XLM = 5;
@@ -52,11 +59,17 @@ const envAccount = optional("REVOKE_CONTRACT");
 const escrowId = ESCROW_CONTRACT();
 // The facilitators whose transactions count as x402: app/.env's, the shared test account's, and the live site's.
 const facilitators = new Set([publicKeyOf("facilitator"), TRY_FACILITATOR, LIVE_FACILITATOR, shopFacilitator].filter(Boolean));
-const guardianKp = process.env.GUARDIAN_SECRET ? key("guardian") : null;
-const watcherKey = guardianKp?.publicKey() ?? null;
-const defaultJudge = publicKeyOf("judge") || DEFAULT_JUDGE;
 // Hosted on Vercel, only the temp folder is writable, and it lasts as long as the instance.
 const HOSTED = Boolean(process.env.VERCEL);
+// The watcher's key, which can freeze but never spend: app/.env's guardian,
+// or on the live site HOSTED_WATCHER_SECRET, which must be LIVE_WATCHER.
+const hostedWatcher = HOSTED && process.env.HOSTED_WATCHER_SECRET ? Keypair.fromSecret(process.env.HOSTED_WATCHER_SECRET) : null;
+if (hostedWatcher && hostedWatcher.publicKey() !== LIVE_WATCHER) console.error(`HOSTED_WATCHER_SECRET is not LIVE_WATCHER (${LIVE_WATCHER.slice(0, 6)}…): no watcher`);
+const guardianKp = process.env.GUARDIAN_SECRET ? key("guardian") : hostedWatcher?.publicKey() === LIVE_WATCHER ? hostedWatcher : null;
+const watcherKey = guardianKp?.publicKey() ?? null;
+// The escrow relay pays fees with the same key: never on the live site, where anyone could call it.
+const relayKp = HOSTED ? null : guardianKp;
+const defaultJudge = publicKeyOf("judge") || DEFAULT_JUDGE;
 const dataDir = HOSTED ? join(tmpdir(), "revoke-data") : join(ROOT, "data");
 mkdirSync(dataDir, { recursive: true });
 const short = (a) => `${String(a).slice(0, 6)}…`;
@@ -278,7 +291,13 @@ class Tracker {
     db.alerts.push(a);
     console.log(`⚠️  ${short(this.id)} ${rule}: ${message}`);
     const ageS = (Date.now() - Date.parse(ev.at)) / 1000;
-    if (freeze && ageS > FREEZE_MAX_AGE_S) a.note = "past activity, not acted on";
+    // Frozen soon after the burst already (by the scheduled check, or by hand)?
+    const later = freeze && db.events.find((e) => e.kind === "frozen" && e.data?.frozen &&
+      Date.parse(e.at) / 1000 >= a.eventAt && Date.parse(e.at) / 1000 - a.eventAt <= WATCH_MAX_AGE_S);
+    if (later) {
+      a.note = `frozen afterwards by ${later.data.by === watcherKey ? "this console's watcher" : short(later.data.by)}`;
+      a.frozenTx = later.tx;
+    } else if (freeze && ageS > FREEZE_MAX_AGE_S) a.note = "past activity, not acted on";
     else if (freeze && !(guardianKp && (await this.roles().catch(() => ({}))).guardian === watcherKey)) {
       a.note = "alert only: this console's watcher is not this account's guardian";
     } else if (freeze && !this.freezing && !(await view(this.id, "frozen").catch(() => false))) {
@@ -413,6 +432,8 @@ app.get("/api/config", (_req, res) => json(res, {
   escrow: escrowId,
   judge: defaultJudge,
   watcher: watcherKey,
+  // How often the watcher looks: on the live site, only when the scheduled check runs.
+  watchEvery: watcherKey && HOSTED ? "about every 5 minutes (a scheduled check, which can start late), and whenever the account is open in this console" : null,
   wasmHash: ACCOUNT_WASM_HASH,
   tokens: knownTokens(),
   // "Try as demo" opens app/.env's account, whose owner key this console holds,
@@ -554,13 +575,64 @@ app.post("/api/owner/withdraw", ownerAction((b) => { demoToken(b); return withdr
 // so a merchant cannot block a complaint by refusing to send it.
 app.post("/api/escrow/settle", async (req, res) => {
   try {
-    if (!guardianKp) throw new Error("this console has no guardian key to pay the relay fee");
+    if (!relayKp) throw new Error(HOSTED ? "the live site does not relay escrow decisions: send them with the CLI (stellar revoke accept or dispute)" : "this console has no guardian key to pay the relay fee");
     // Only accept / dispute on the escrow contract, for a deal paid by an account this console follows.
-    const r = await asGuardian(() => relay(req.body?.xdr, guardianKp, async (c, fn, args) =>
+    const r = await asGuardian(() => relay(req.body?.xdr, relayKp, async (c, fn, args) =>
       c === escrowId && ["accept", "dispute"].includes(fn) && trackers.has((await getDeal(args[0]).catch(() => null))?.payer)));
     json(res, { tx: r.hash });
   } catch (e) {
     res.status(400).json({ error: String(e?.message || e).slice(0, 300) });
+  }
+});
+
+// ---- the scheduled watcher ----
+// Hosted, nothing runs between requests, so .github/workflows/watch.yml calls
+// this every 5 minutes. It reads the last half hour of spending on testnet and
+// freezes any account that runs Revoke's account code, names this console's
+// watcher as its guardian, is not frozen yet, and had a burst (BURST_COUNT
+// payments by one agent within BURST_WINDOW_S seconds). Anyone may call it:
+// it can only freeze accounts that chose this watcher, after a real burst.
+let lastWatch = null;
+let watching = null;
+async function watchNetwork() {
+  const latest = (await server.getLatestLedger()).sequence;
+  const fromLedger = Math.max(latest - WATCH_LEDGERS, 1);
+  const spends = await recentSpends(server, fromLedger);
+  const bursts = findBursts(spends, { now: Date.now() / 1000, count: BURST_COUNT, windowS: BURST_WINDOW_S, maxAgeS: WATCH_MAX_AGE_S });
+  const found = [];
+  for (const b of bursts) {
+    const r = { account: b.account, agent: b.agent, payments: b.count, lastAt: new Date(b.lastAt * 1000).toISOString() };
+    found.push(r);
+    if (!(await isRevokeAccount(b.account))) { r.action = "none: not a Revoke account"; continue; }
+    if ((await view(b.account, "get_guardian").catch(() => null)) !== watcherKey) { r.action = "alert only: another key is its guardian"; continue; }
+    if (await view(b.account, "frozen").catch(() => false)) { r.action = "already frozen"; continue; }
+    const t = trackers.get(b.account);
+    if (t?.freezing) { r.action = "being frozen"; continue; }
+    if (t) t.freezing = true;
+    try {
+      r.freezeTx = await asGuardian(() => withTimeout(sendAs(b.account, guardianKp, "freeze", { by: watcherKey }), 60_000, "freeze"));
+      r.action = "frozen";
+      console.log(`🧊 ${short(b.account)} frozen by the scheduled watcher — tx ${r.freezeTx}`);
+      if (t) { t.polledAt = 0; t.rolesCache.at = 0; }
+    } catch (e) {
+      r.action = "freeze failed";
+      r.error = String(e?.message || e).slice(0, 200);
+    } finally {
+      if (t) t.freezing = false;
+    }
+  }
+  return { watcher: watcherKey, ledgers: [fromLedger, latest], payments: spends.length, bursts: found };
+}
+app.get("/api/watch", async (_req, res) => {
+  try {
+    if (!guardianKp) return json(res, { watcher: null, note: "this console has no watcher key" });
+    // At most one scan every 20 seconds per instance; callers in between get the last one.
+    if (!watching && !(lastWatch && Date.now() - Date.parse(lastWatch.checkedAt) < 20_000)) {
+      watching = watchNetwork().then((r) => (lastWatch = { ...r, checkedAt: new Date().toISOString() })).finally(() => { watching = null; });
+    }
+    json(res, watching ? await watching : { ...lastWatch, cached: true });
+  } catch (e) {
+    res.status(502).json({ error: String(e?.message || e).slice(0, 300) });
   }
 });
 

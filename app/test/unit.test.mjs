@@ -506,3 +506,39 @@ test("live: a result line says what happened, escapes outside text, and links on
   assert.match(live.resultHtml({ ok: false, error: "x" }), /Not paid<\/span>: x\./);
   assert.equal(live.itemLabel({ name: "Data feed", price: "0.1", merchant: "Merchant C", expect: "not allowed" }), "Try: Data feed, 0.1 XLM from Merchant C");
 });
+
+// ---- the scheduled watcher (src/watch.mjs) ----
+const { findBursts, recentSpends } = await import("../src/watch.mjs");
+
+test("watch: a burst is 3 payments by one agent within 60 seconds, acted on for 30 minutes", () => {
+  const now = 10_000;
+  const spend = (account, agent, at) => ({ account, agent, at });
+  const [A1, A2, g1, g2] = ["CA1", "CA2", "G1", "G2"];
+  const opts = { now, count: 3, windowS: 60, maxAgeS: 1800 };
+  assert.deepEqual(findBursts([spend(A1, g1, 9000), spend(A1, g1, 9030), spend(A1, g1, 9060)], opts), [{ account: A1, agent: g1, count: 3, lastAt: 9060 }]);
+  // 61 seconds from first to last is not a burst, and neither are two agents with two payments each.
+  assert.deepEqual(findBursts([spend(A1, g1, 9000), spend(A1, g1, 9030), spend(A1, g1, 9061)], opts), []);
+  assert.deepEqual(findBursts([spend(A1, g1, 9000), spend(A1, g2, 9001), spend(A1, g1, 9002), spend(A1, g2, 9003)], opts), []);
+  // Too old to act on.
+  assert.deepEqual(findBursts([spend(A1, g1, 1000), spend(A1, g1, 1001), spend(A1, g1, 1002)], opts), []);
+  // Out of order, four in the window, and one entry per account and agent.
+  const got = findBursts([spend(A2, g1, 9950), spend(A1, g1, 9910), spend(A2, g1, 9951), spend(A1, g1, 9900), spend(A1, g1, 9905), spend(A2, g1, 9952), spend(A1, g1, 9920)], opts);
+  assert.deepEqual(got.sort((a, b) => a.account.localeCompare(b.account)), [
+    { account: A1, agent: g1, count: 4, lastAt: 9920 },
+    { account: A2, agent: g1, count: 3, lastAt: 9952 },
+  ]);
+});
+
+test("watch: recentSpends reads spend events from any contract, page by page", async () => {
+  const agentKey = Keypair.random().publicKey();
+  const asks = [];
+  const ev = (n) => ({ contractId: { contractId: () => ACCOUNT }, topic: [sym("spend"), addr(agentKey), addr(merchant)], ledgerClosedAt: `2026-12-26T10:00:0${n}Z`, txHash: `tx${n}` });
+  const fake = { getEvents: async (req) => (asks.push(req), req.cursor ? { events: [ev(2)], cursor: "c2" } : { events: [ev(0), ev(1)], cursor: "c1" }) };
+  const got = await recentSpends(fake, 123, { limit: 2 });
+  assert.equal(asks[0].startLedger, 123);
+  assert.equal(asks[1].cursor, "c1");
+  assert.equal(asks[1].startLedger, undefined);
+  assert.deepEqual(asks[0].filters[0].topics[0].slice(1), ["*", "*"]);
+  assert.deepEqual(got.map((s) => [s.account, s.agent, s.tx]), [[ACCOUNT, agentKey, "tx0"], [ACCOUNT, agentKey, "tx1"], [ACCOUNT, agentKey, "tx2"]]);
+  assert.equal(got[1].at, Date.parse("2026-12-26T10:00:01Z") / 1000);
+});
