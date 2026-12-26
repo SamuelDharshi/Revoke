@@ -355,7 +355,7 @@ every step has worked. To settle the disputed deal afterwards:
 ```bash
 # 1. Tests
 cargo test                   # 50 contract tests (account 35, escrow 15)
-(cd app && npm install && npm test)   # 27 JavaScript tests, no network
+(cd app && npm install && npm test)   # 35 JavaScript tests, no network
 
 # 2. App
 cd app
