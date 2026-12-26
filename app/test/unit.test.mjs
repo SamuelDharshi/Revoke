@@ -507,6 +507,17 @@ test("live: a result line says what happened, escapes outside text, and links on
   assert.equal(live.itemLabel({ name: "Data feed", price: "0.1", merchant: "Merchant C", expect: "not allowed" }), "Try: Data feed, 0.1 XLM from Merchant C");
 });
 
+test("live: a refusal from a shared limit says when to try again", () => {
+  const at = new Date("2026-12-27T21:55:30Z");
+  assert.match(live.refusalHint("rate limit: at most 3 payments in any 60s", at), /shares this account's agent, so try again in about a minute\.$/);
+  assert.match(live.refusalHint("rate limit: at most 3 payments in any 300s", at), /in about 5 minutes\.$/);
+  assert.match(live.refusalHint("the daily budget would be exceeded (8 of 10 already spent)", at), /start again at 00:00 UTC, in 2 h 5 min\.$/);
+  assert.match(live.refusalHint("this merchant's daily cap would be exceeded (5 of 5)", new Date("2026-12-27T22:00:00Z")), /in 2 h\.$/);
+  assert.match(live.refusalHint("this merchant's daily cap would be exceeded (5 of 5)", new Date("2026-12-27T23:59:50Z")), /in 1 min\.$/);
+  assert.equal(live.refusalHint("this merchant is not on the agent's allowed list", at), "");
+  assert.match(live.resultHtml({ refused: true, error: "rate limit: at most 3 payments in any 60s" }), /No money moved\. Every visitor shares/);
+});
+
 // ---- the scheduled watcher (src/watch.mjs) ----
 const { findBursts, recentSpends } = await import("../src/watch.mjs");
 

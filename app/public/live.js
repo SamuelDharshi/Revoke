@@ -44,8 +44,24 @@ export function resultHtml(r) {
       (goods(r.body) ? `<br>${goods(r.body)}` : "");
   }
   if (r.busy) return `<span class="warn">${esc(r.error)}</span>`;
-  if (r.refused) return `<span class="bad">Refused by the contract</span>: ${esc(r.error)}. <span class="muted">No money moved.</span>`;
+  if (r.refused) return `<span class="bad">Refused by the contract</span>: ${esc(r.error)}. <span class="muted">No money moved.${refusalHint(r.error)}</span>`;
   return `<span class="bad">Not paid</span>: ${esc(r.error || "the payment did not go through")}.`;
+}
+
+/** When a limit that every visitor shares will let the next payment through. */
+export function refusalHint(error, now = new Date()) {
+  const e = String(error || "");
+  const secs = /^rate limit: .* in any (\d+)s/.exec(e)?.[1];
+  if (secs) {
+    const mins = Math.ceil(Number(secs) / 60);
+    return ` Every visitor shares this account's agent, so try again in ${mins <= 1 ? "about a minute" : `about ${mins} minutes`}.`;
+  }
+  if (/daily (budget|cap) would be exceeded/.test(e)) {
+    const left = Math.max(1, Math.ceil((Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1) - now) / 60000));
+    const h = Math.floor(left / 60), m = left % 60;
+    return ` Every visitor shares this account's daily limits. They start again at 00:00 UTC, in ${[h && `${h} h`, (m || !h) && `${m} min`].filter(Boolean).join(" ")}.`;
+  }
+  return "";
 }
 
 /** The button text for an item. */

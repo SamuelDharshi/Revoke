@@ -54,7 +54,13 @@ export async function consoleInfo(base) {
   }
   if (!config) throw new Error(`no console answers at ${base}: start one with npm run explorer`);
   const account = config.tryAccount;
-  const state = await (await fetch(`${base}/api/state?account=${account}`)).json();
+  let state;
+  for (let tries = 1; ; tries++) { // a busy testnet gets 3 more tries, 20 seconds apart
+    state = await fetch(`${base}/api/state?account=${account}`).then((r) => r.json()).catch((e) => ({ error: `no answer (${e.message})` }));
+    if (!state.error || tries > 3 || !/preflight|queue full|retry later|timed? ?out|too many requests|\b(429|502|503|504)\b|busy|unavailable|no answer|could not reach testnet/i.test(state.error)) break;
+    console.log(`(${base}: ${state.error}; trying again in 20 seconds)`);
+    await sleep(20000);
+  }
   if (state.error) throw new Error(`the console could not read ${account}: ${state.error}`);
   return { config, account, signing: Boolean(config.trySigning), state, local: /^http:\/\/(localhost|127\.0\.0\.1)[:/]/.test(`${base}/`) };
 }

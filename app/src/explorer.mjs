@@ -388,7 +388,12 @@ function track(id, { startLedger = null, how = "opened", owner = null } = {}) {
   if (starting.has(id)) return starting.get(id);
   const p = (async () => {
     if (trackers.size >= MAX_ACCOUNTS) throw new Error(`this console already follows ${MAX_ACCOUNTS} accounts`);
-    if (!(await isRevokeAccount(id))) throw new Error(`${id} does not run the Revoke account code this console uses (code ${ACCOUNT_WASM_HASH.slice(0, 8)}…)`);
+    // No contract, or other code, is final; a busy testnet is not. Say which, so the console knows to retry.
+    const code = await wasmHashOf(id).catch((e) => {
+      if (e?.code === 404) throw new Error(`there is no contract at ${id} on testnet`);
+      throw new Error(`could not reach testnet to check ${id}'s code (${String(e?.message || e).slice(0, 200)})`);
+    });
+    if (!acceptedHashes.has(code)) throw new Error(`${id} does not run the Revoke account code this console uses (code ${ACCOUNT_WASM_HASH.slice(0, 8)}…)`);
     const t = new Tracker(id, { startLedger });
     trackers.set(id, t);
     if (id !== envAccount && !registry.some((r) => r.id === id)) {

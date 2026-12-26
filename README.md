@@ -864,10 +864,18 @@ An accessibility suite added to the browser tests found these, also fixed:
 - **Contract storage on testnet must be renewed.** The account contract
   renews its own storage and its code for 30 days when an owner action or a
   payment runs within 7 days of the end; the escrow contract does the same
-  when a deal opens. The shared test account, the escrow and the account code
-  now last until about 23 January 2027, the day the shared account's agent
-  allowance ends too. A run of `npm start` after 16 January renews the
-  contracts; payments after 23 January need a new allowance from the owner.
+  when a deal opens. On 26 December 2026 two extensions, script-signed by
+  the test facilitator key (anyone may extend a lifetime), took this storage
+  to testnet's longest lifetime, about 180 days, so it lasts until about late
+  June 2027: both contract codes, the shared, live and Varial accounts, the
+  escrow and the three agent allowances in use
+  ([b2e9227e…](https://stellar.expert/explorer/testnet/tx/b2e9227ed01735adecb9b5da45fca77c6724255887e482c3d0d3ce48ab11f913)),
+  and the XLM those four contracts hold, kept in the XLM token contract
+  ([33f8d650…](https://stellar.expert/explorer/testnet/tx/33f8d650ba0b334b07129cb494d4e7fc3c16c2f5fab1950ab86047fdaf36d72a)).
+  Each allowance still ends on its own date: the shared test account's agent
+  on 23 January 2027 (20:32 UTC), after which payments need a new allowance
+  from the owner; the Varial account's on 25 January 2027; the live
+  account's on 26 March 2027.
 - **Testnet only, unaudited.** The demo uses native XLM by default so it
   runs with friendbot funds alone. `--asset testdollar` runs the same flow with
   a trustline asset. `--asset usdc` uses Circle's testnet USDC

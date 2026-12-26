@@ -532,15 +532,17 @@ function renderAlerts(alerts) {
     : `<div class="empty">No unusual spending detected.</div>`);
 }
 
+// Testnet's RPC hands out about 7 days of events; this console keeps what it has read.
+const HISTORY = "Testnet keeps about 7 days of history, so older payments show only if this console saw them at the time.";
 function renderSpends(spends, symbol) {
   const total = spends.reduce((t, x) => t + Number(x.data.amount), 0);
-  put("spends-sum", `${spends.length} payment${spends.length === 1 ? "" : "s"} indexed, ${tok(total)} ${symbol} in total. Amounts are in ${symbol}.`);
+  put("spends-sum", `${spends.length} payment${spends.length === 1 ? "" : "s"} indexed, ${tok(total)} ${symbol} in total. Amounts are in ${symbol}. ${HISTORY}`);
   const el = $("spends");
   if (!el) return;
   draw(el, spends.length
     ? table("<th>When</th><th>Rail</th><th>Agent</th><th>Merchant</th><th class=\"num\">Amount</th><th class=\"num\">Agent's day total</th><th>Tx</th>", newest(spends, el).map((x) =>
       `<tr><td>${when(x.at)}</td><td><span class="pill ${x.rail === "x402" ? "ok" : x.rail === "escrow" ? "info" : "muted"}">${esc(x.rail || "…")}</span></td><td class="mono">${short(x.topics[0])}</td><td>${merchantLabel(x.topics[1], merchantNames)}</td><td class="num">${tok(x.data.amount)}</td><td class="num">${tok(x.data.day_total)}</td><td>${txLink(x.tx)}</td></tr>`).join(""))
-    : `<div class="empty">No payments yet. ${howToPay("<span class=\"mono\">stellar revoke pay &lt;url&gt;</span>")}</div>`);
+    : `<div class="empty">No payments yet. ${howToPay("<span class=\"mono\">stellar revoke pay &lt;url&gt;</span>")} ${HISTORY}</div>`);
 }
 
 function renderPolicy(events) {
@@ -577,6 +579,18 @@ function showChooser() {
 
 const ownerButtons = () => document.querySelectorAll("#grant button, #money button, #freeze, #unfreeze");
 let unreadable = false; // owner buttons are off because the account could not be read
+// Errors that pass on their own: testnet's RPC is overloaded or out of reach.
+const PASSING = /preflight|queue full|retry later|timed? ?out|too many requests|\b(429|502|503|504)\b|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|socket hang up|fetch failed|busy|unavailable|could not reach testnet/i;
+let busySince = 0; // when reads of an account not yet on screen began failing with such an error
+
+/** The account is not on screen: say why, on every page, with a way to open another, and no owner buttons. */
+function notOpen(status, why, tile) {
+  put("status", status);
+  put("tiles", `<div class="tile">${tile}</div>`);
+  put("account-pick", `<span>${why} <button type="button" class="link" data-exit-try>Choose another account</button></span>`);
+  ownerButtons().forEach((b) => (b.disabled = true));
+  unreadable = true;
+}
 
 async function refresh() {
   if (!account) return showChooser();
@@ -584,27 +598,39 @@ async function refresh() {
   try {
     [s, e] = await Promise.all(["/api/state", "/api/events"].map((u) => fetch(api(u)).then((r) => r.json())));
   } catch {
+    // No answer from this console's own server. An account on screen keeps what it shows.
+    if (last?.s?.contractId === account) {
+      put("status", `<span class="dot bad"></span><b>Retrying</b><span class="muted net">· no answer from the console</span>`);
+      return;
+    }
     put("status", `<span class="dot bad"></span><b class="bad">Offline</b>`);
-    put("tiles", `<div class="tile"><div class="k">Explorer API unreachable</div><div class="k">Start it with <span class="mono">npm run explorer</span></div></div>`);
+    put("tiles", `<div class="tile"><div class="k">Explorer API unreachable</div><div class="k">${/^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? `Start it with <span class="mono">npm run explorer</span>` : "Trying again every few seconds"}</div></div>`);
+    ownerButtons().forEach((b) => (b.disabled = true));
+    unreadable = true;
     return;
   }
   if (s.noAccount) return showChooser();
   const error = s.error || e.error;
   if (error) {
-    // A passing RPC error (for example "preflight queue full") on an account
-    // already on screen: keep what it shows and try again on the next refresh.
+    // Any error on an account already on screen (for example "preflight queue
+    // full"): keep what it shows and try again on the next refresh.
     if (last?.s?.contractId === account) {
       put("status", `<span class="dot bad"></span><b>Retrying</b><span class="muted net">· testnet is busy</span>`);
       return;
     }
-    put("status", `<span class="dot bad"></span><b class="bad">Error</b>`);
-    put("tiles", `<div class="tile"><div class="k">The explorer could not read the account</div><div class="k">${esc(error)}</div></div>`);
-    // Every page: say so, with a way to open another account, and no owner buttons.
-    put("account-pick", `<span>Could not open ${esc(short(account))}: ${esc(error)} <button type="button" class="link" data-exit-try>Choose another account</button></span>`);
-    ownerButtons().forEach((b) => (b.disabled = true));
-    unreadable = true;
-    return;
+    const passing = PASSING.test(error);
+    if (passing && !busySince) busySince = Date.now();
+    // A busy testnet at the first read: say so for a minute, then show its error. Every refresh tries again.
+    if (passing && Date.now() - busySince < 60000) {
+      return notOpen(`<span class="dot bad"></span><b>Retrying</b><span class="muted net">· testnet is busy</span>`,
+        `Opening ${esc(short(account))}: testnet is busy, trying again…`,
+        `<div class="k">Testnet is busy</div><div class="k">Reading the account again every few seconds…</div>`);
+    }
+    return notOpen(`<span class="dot bad"></span><b class="bad">Error</b>${passing ? `<span class="muted net">· still trying</span>` : ""}`,
+      `Could not open ${esc(short(account))}: ${passing ? `${esc(String(error).replace(/[.\s]+$/, ""))}. Still trying every few seconds.` : esc(error)}`,
+      `<div class="k">The explorer could not read the account</div><div class="k">${esc(error)}</div>`);
   }
+  busySince = 0;
   if (unreadable) {
     ownerButtons().forEach((b) => (b.disabled = false));
     unreadable = false;
