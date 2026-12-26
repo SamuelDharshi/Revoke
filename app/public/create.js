@@ -4,7 +4,7 @@
 // own network fee), and the explorer relays it. Every step's "done" state is
 // read back from the chain, not remembered by the page.
 import { allowanceSummary, checkAllowance, esc, isAccountId, isAddress, short, tok, withAccount } from "/console-lib.js";
-import { TESTNET, walletById } from "/wallet.js";
+import { TESTNET, testKey, walletById } from "/wallet.js";
 
 const $ = (id) => document.getElementById(id);
 const ACCOUNT_KEY = "revoke-account"; // the account the console pages show
@@ -46,11 +46,11 @@ const postJSON = async (url, body) => {
 };
 
 // ---------- wallet ----------
-async function connect(quiet = false) {
-  const w = walletById(localStorage.getItem(REMEMBER) === "1" ? "varial" : localStorage.getItem(REMEMBER) || "varial");
+async function connect(quiet = false, id = null) {
+  const w = walletById(id || (localStorage.getItem(REMEMBER) === "1" ? "varial" : localStorage.getItem(REMEMBER) || "varial"));
   try {
     if (!(await w.available())) {
-      if (!quiet) toast(`No Stellar wallet found. Install Varial (formerly Freighter) from <a target="_blank" rel="noopener" href="https://varialwallet.com/">varialwallet.com</a>, then reload this page.`, true);
+      if (!quiet) toast(`No Stellar wallet found. Install Varial (formerly Freighter) from <a target="_blank" rel="noopener" href="https://varialwallet.com/">varialwallet.com</a>, then reload this page. Or <button type="button" class="link" data-act="connect-testkey">use a test key in this browser</button>: a new Stellar testnet key, kept only in this browser.`, true);
       return;
     }
     if (quiet && !(await w.allowed())) return;
@@ -63,7 +63,9 @@ async function connect(quiet = false) {
     wallet = { address, w };
     localStorage.setItem(REMEMBER, w.id);
     await pickAccount();
-    if (!quiet) toast(`<span class="ok">Wallet connected.</span> Each step below asks your wallet to approve one transaction.`);
+    if (!quiet) toast(w.asks === false
+      ? `<span class="ok">Test key ready.</span> Each step below signs one transaction with it, at once.`
+      : `<span class="ok">Wallet connected.</span> Each step below asks your wallet to approve one transaction.`);
   } catch (err) {
     if (!quiet) toast(`<span class="bad">${esc(err.message)}</span>`, true);
   }
@@ -95,7 +97,9 @@ async function pickAccount() {
   const asked = new URLSearchParams(location.search).get("account");
   const candidates = [asked, ...mine().filter((m) => m.owner === wallet.address).map((m) => m.id).reverse()];
   try {
-    const known = (await (await fetch(`/api/accounts?owner=${wallet.address}`)).json()).accounts || [];
+    // The console checks each remembered account's owner on chain.
+    const ids = [...new Set(candidates.filter(isAccountId))].slice(0, 10).join(",");
+    const known = (await (await fetch(`/api/accounts?owner=${wallet.address}${ids ? `&ids=${ids}` : ""}`)).json()).accounts || [];
     candidates.push(...known.filter((a) => !a.demo).map((a) => a.id));
   } catch {}
   account = candidates.find(isAccountId) || null;
@@ -172,9 +176,14 @@ function render() {
 
   mark("wallet", s.wallet, false);
   body("wallet", s.wallet
-    ? `<p>Connected as <span class="mono" title="${esc(wallet.address)}">${esc(short(wallet.address))}</span>. This address will own the account: only it can change allowances or take money out.</p>`
+    ? `<p>Connected as <span class="mono" title="${esc(wallet.address)}">${esc(short(wallet.address))}</span>. This address will own the account: only it can change allowances or take money out.</p>` +
+      (wallet.w.id === testKey.id
+        ? `<p class="note">This is a test key, kept only in this browser. Anyone who can use this browser can use it, and clearing this site's data deletes it, along with your way to manage the account here. Copy its secret key to keep it, for example to use it with the CLI.</p>
+           <div class="row"><button type="button" data-act="copy-key">Copy the secret key</button><button type="button" data-act="forget-key">Forget the test key</button></div>`
+        : "")
     : `<p>Use <a target="_blank" rel="noopener" href="https://varialwallet.com/">Varial</a>, the Stellar Development Foundation's browser wallet (formerly Freighter). Install it, create or add an account, and switch it to <b>Testnet</b>.</p>
-       <div class="row"><button type="button" class="primary" data-act="connect">Connect wallet</button></div>`);
+       <div class="row"><button type="button" class="primary" data-act="connect">Connect wallet</button></div>
+       <p class="muted">No wallet? <button type="button" class="link" data-act="connect-testkey">Use a test key in this browser</button>: a new Stellar testnet key, made and kept in this browser. It signs for testnet only, and anyone who can use this browser can use it.</p>`);
 
   mark("xlm", s.xlm, !s.wallet, "Connect first");
   body("xlm", !s.wallet ? `<p class="muted">Your wallet's address needs a little test XLM for network fees and a first deposit.</p>`
@@ -276,7 +285,7 @@ async function agentPreview() {
 // ---------- actions ----------
 async function signAndSend(action, extra) {
   const prepared = await postJSON("/api/wallet/prepare", { ...extra, action, source: wallet.address });
-  toast(`<span class="muted">Approve the transaction in your wallet…</span>`, true);
+  toast(`<span class="muted">${wallet.w.asks === false ? "Signing with this browser's test key…" : "Approve the transaction in your wallet…"}</span>`, true);
   const signed = await wallet.w.signTransaction(prepared.xdr, prepared.networkPassphrase, wallet.address);
   toast(`<span class="muted">Sending to Stellar testnet…</span>`, true);
   return { ...prepared, ...(await postJSON("/api/wallet/submit", { xdr: signed })) };
@@ -300,6 +309,27 @@ async function run(label, fn) {
 
 const actions = {
   connect: () => connect(),
+  "connect-testkey": () => connect(false, testKey.id),
+  "copy-key": async () => {
+    try {
+      await navigator.clipboard.writeText(testKey.secret() || "");
+      toast(`<span class="ok">Secret key copied.</span> Keep it private: it owns this account.`, true);
+    } catch {
+      toast(`<span class="bad">The browser did not allow copying.</span>`, true);
+    }
+  },
+  "forget-key": (btn) => {
+    // A second click within 4 seconds deletes it (no browser dialog).
+    if (!btn.dataset.armed) {
+      btn.dataset.armed = "1";
+      btn.textContent = "Click again to delete the key";
+      setTimeout(() => { delete btn.dataset.armed; btn.textContent = "Forget the test key"; }, 4000);
+      return;
+    }
+    testKey.forget();
+    disconnect();
+    toast("The test key is deleted from this browser. Accounts it owned can no longer be managed here.", true);
+  },
   disconnect,
   friendbot: () => run("Test XLM received", async () => {
     toast(`<span class="muted">Asking friendbot…</span>`, true);
@@ -346,7 +376,7 @@ const forms = {
 
 document.addEventListener("click", async (ev) => {
   const a = ev.target.closest("[data-act]");
-  if (a && actions[a.dataset.act]) return actions[a.dataset.act]();
+  if (a && actions[a.dataset.act]) return actions[a.dataset.act](a);
   const c = ev.target.closest("[data-copy-from]");
   if (c) {
     try {

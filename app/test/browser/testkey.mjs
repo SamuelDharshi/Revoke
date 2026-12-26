@@ -1,0 +1,96 @@
+// The test key wallet (public/wallet.js) in headless Chrome. Owner and wallet
+// requests are intercepted (see cdp.mjs), so nothing is sent: the page's own
+// signing code signs a transaction and an authorization made here, and this
+// script checks both signatures. Also: the key's refusals (another network,
+// another address), the create page and the console offering it when no
+// wallet is installed, its key panel, forgetting it, and the phone header.
+//
+//   node test/browser/testkey.mjs [base-url]      (default http://localhost:4000)
+import { Account, Keypair, Networks, Operation, TransactionBuilder, hash } from "@stellar/stellar-sdk";
+import { consoleInfo, launch, reporter, sleep } from "./cdp.mjs";
+
+const base = (process.argv[2] || "http://localhost:4000").replace(/\/$/, "");
+const r = reporter();
+const { check } = r;
+let page;
+try {
+  const { account: TRY } = await consoleInfo(base);
+  console.log(`${base}: test key wallet (no wallet extension; Try as demo opens ${TRY})`);
+  page = await launch();
+  const { js, until } = page;
+  const toast = () => js(`document.getElementById("toast")?.innerText || ""`);
+  const walletText = () => js(`document.getElementById("wallet").innerText`);
+  await page.size(1280, 900);
+  await page.go(`${base}/console/create.html`);
+  await js(`localStorage.clear(); sessionStorage.clear()`);
+  await page.go(`${base}/console/create.html`);
+
+  // 1. The create page offers it next to Varial, and makes a key on the first click.
+  check(await until(`!!document.querySelector('[data-act="connect-testkey"]')`, 20000), "create page: offers a test key");
+  check(await js(`!!document.querySelector('[data-act="connect"]')`), "create page: Varial's Connect wallet is still there");
+  await js(`document.querySelector('[data-act="connect-testkey"]').click()`);
+  check(await until(`document.getElementById("step-wallet").classList.contains("done")`, 20000), "create page: step 1 done with the test key", await toast());
+  const address = await js(`document.querySelector("#wallet .wallet-on")?.title || ""`);
+  const secret = await js(`localStorage.getItem("revoke-test-key") || ""`);
+  check(/^G[A-Z2-7]{55}$/.test(address) && Keypair.fromSecret(secret).publicKey() === address, "create page: the header shows the key kept in this browser", address);
+  check((await toast()).includes("Test key ready"), "create page: says the key signs at once", await toast());
+  check(await js(`!!document.querySelector('[data-act="copy-key"]') && !!document.querySelector('[data-act="forget-key"]')`), "create page: copy and forget buttons");
+  check(/anyone who can use this browser/i.test(await js(`document.getElementById("step-wallet").innerText`)), "create page: warns who can use the key");
+
+  // 2. Its signatures are real: a transaction and an authorization made here, checked here.
+  const tx = new TransactionBuilder(new Account(address, "41"), { fee: "100", networkPassphrase: Networks.TESTNET })
+    .addOperation(Operation.bumpSequence({ bumpTo: "50" })).setTimeout(60).build();
+  const signed = await js(`import("/wallet.js").then((m) => m.testKey.signTransaction(${JSON.stringify(tx.toXDR())}, "${Networks.TESTNET}", "${address}"))`);
+  const back = TransactionBuilder.fromXDR(signed, Networks.TESTNET);
+  check(back.signatures.length === 1 && Keypair.fromPublicKey(address).verify(back.hash(), back.signatures[0].signature), "signing: the transaction carries a valid signature by the test key");
+  const preimage = Buffer.from("an authorization preimage stands in here").toString("base64");
+  const sig = await js(`import("/wallet.js").then((m) => m.testKey.signAuthEntry("${preimage}", "${Networks.TESTNET}", "${address}"))`);
+  check(Keypair.fromPublicKey(address).verify(hash(Buffer.from(preimage, "base64")), Buffer.from(sig, "base64")), "signing: the authorization signature is over sha256(preimage)");
+  const refusal = (expr) => js(`import("/wallet.js").then((m) => ${expr}).then(() => "signed", (e) => e.message)`);
+  check(/testnet only/.test(await refusal(`m.testKey.signTransaction(${JSON.stringify(tx.toXDR())}, "${Networks.PUBLIC}", "${address}")`)), "signing: refuses another network");
+  check(/not this browser's test key/.test(await refusal(`m.testKey.signAuthEntry("${preimage}", "${Networks.TESTNET}", "${Keypair.random().publicKey()}")`)), "signing: refuses another address");
+
+  // 3. Disconnecting keeps the key (it may own an account); forgetting takes two clicks.
+  await js(`document.querySelector('[data-act="disconnect"]').click()`);
+  await sleep(500);
+  check(await js(`localStorage.getItem("revoke-test-key") === ${JSON.stringify(secret)}`), "disconnect: the key stays in this browser");
+
+  // 4. The console: no wallet installed, so the message offers the test key.
+  await page.go(`${base}/console/?try=1`);
+  await until(`!!document.querySelector('#wallet [data-wallet="connect"]')`, 30000);
+  await js(`document.querySelector('#wallet [data-wallet="connect"]').click()`);
+  check(await until(`document.getElementById("toast").innerText.includes("No Stellar wallet found")`, 20000), "console: no wallet found", await toast());
+  check(await js(`!!document.querySelector('#toast [data-wallet-pick="testkey"]')`), "console: the message offers the test key");
+  await js(`document.querySelector('#toast [data-wallet-pick="testkey"]').click()`);
+  check(await until(`document.getElementById("wallet").innerText.includes(${JSON.stringify(address.slice(0, 6))})`, 20000), "console: connects the same test key", await walletText());
+  check((await walletText()).includes("not the owner"), "console: it is not the owner of the shared account", await walletText());
+  check(await js(`!!document.querySelector('[data-testkey="panel"]')`), "console: the header has a test key button");
+  await js(`document.querySelector('[data-testkey="panel"]').click()`);
+  check(/testnet only/.test(await toast()) && /anyone who can use this browser/i.test(await toast()), "key panel: testnet only, and who can use it", await toast());
+  await page.shot("testkey_console", 900);
+  await js(`document.querySelector('#toast [data-testkey="forget"]').click()`);
+  check(await js(`!!localStorage.getItem("revoke-test-key")`), "forget: the first click keeps the key");
+  await js(`document.querySelector('#toast [data-testkey="forget"]').click()`);
+  check(await until(`!localStorage.getItem("revoke-test-key")`, 5000), "forget: the second click deletes it");
+  check((await walletText()).includes("Connect wallet"), "forget: disconnected");
+  check(page.calls.length === 0, "no owner or wallet request was made", JSON.stringify(page.calls));
+
+  // 5. Phone header with the test key connected.
+  await page.size(390, 844, true);
+  await page.go(`${base}/console/?try=1`);
+  await until(`!!document.querySelector('#wallet [data-wallet="connect"]')`, 30000);
+  await js(`document.querySelector('#wallet [data-wallet="connect"]').click()`);
+  await until(`!!document.querySelector('#toast [data-wallet-pick="testkey"]')`, 20000);
+  await js(`document.querySelector('#toast [data-wallet-pick="testkey"]').click()`);
+  await until(`!!document.querySelector('[data-testkey="panel"]')`, 20000);
+  check(await js(`document.documentElement.scrollWidth <= innerWidth`), "phone: no sideways scroll with the test key connected");
+  await page.shot("testkey_phone", 844);
+
+  check(page.errors.length === 0, "no exceptions or console errors", page.errors.join(" | "));
+} catch (e) {
+  check(false, "harness", e.message);
+} finally {
+  await page?.close();
+  console.log(r.failures ? `${r.failures} FAILED` : `ALL PASS${r.skipped ? ` (${r.skipped} skipped)` : ""}`);
+  process.exit(r.failures ? 1 : 0);
+}

@@ -12,6 +12,8 @@
 //
 // Varial (the Stellar Development Foundation's wallet, formerly Freighter) is
 // loaded from /vendor/varial-sdk.js only when the user asks to connect.
+// The test key (testKey below) needs no wallet: a new testnet key, made and
+// kept in this browser, for trying Revoke without installing anything.
 export const TESTNET = "Test SDF Network ; September 2015";
 
 const fail = (r, what) => {
@@ -74,6 +76,92 @@ const varial = {
   },
 };
 
+// ---- a test key kept in this browser ----
+// A new Stellar key, made in this page and kept in this browser's local
+// storage, so anyone can try Revoke on testnet without installing a wallet.
+// It signs for testnet only, and anyone who can use this browser profile can
+// use it. The Stellar SDK's browser build signs; it is loaded from
+// /vendor/stellar-sdk.js only when the test key is used.
+const TEST_KEY = "revoke-test-key";
+let sdkLoad;
+function stellarSdk() {
+  if (window.StellarSdk) return Promise.resolve(window.StellarSdk);
+  sdkLoad ??= new Promise((ok, no) => {
+    const el = document.createElement("script");
+    el.src = "/vendor/stellar-sdk.js";
+    el.onload = () => (window.StellarSdk ? ok(window.StellarSdk) : no(new Error("The signing library did not load")));
+    el.onerror = () => {
+      sdkLoad = null;
+      no(new Error("The signing library did not load"));
+    };
+    document.head.append(el);
+  });
+  return sdkLoad;
+}
+const fromBase64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const toBase64 = (bytes) => btoa(String.fromCharCode(...bytes));
+
+export const testKey = {
+  id: "testkey",
+  name: "this browser's test key",
+  asks: false, // it signs at once: there is no wallet window to approve in
+  async available() {
+    return true;
+  },
+  async allowed() {
+    return Boolean(localStorage.getItem(TEST_KEY));
+  },
+  /** The key; `make` creates one if this browser has none yet. */
+  async keypair(make = false) {
+    const S = await stellarSdk();
+    let secret = localStorage.getItem(TEST_KEY);
+    if (!secret) {
+      if (!make) throw new Error("This browser has no test key");
+      secret = S.Keypair.random().secret();
+      localStorage.setItem(TEST_KEY, secret);
+    }
+    return S.Keypair.fromSecret(secret);
+  },
+  async connect(quiet) {
+    return (await this.keypair(!quiet)).publicKey();
+  },
+  async network() {
+    return { passphrase: TESTNET, name: "TESTNET" };
+  },
+  async address() {
+    return localStorage.getItem(TEST_KEY) ? (await this.keypair()).publicKey() : null;
+  },
+  /** The key, after checking that it is asked to sign for testnet and for its own address. */
+  async signer(networkPassphrase, address) {
+    if (networkPassphrase !== TESTNET) throw new Error("The test key signs for Stellar testnet only");
+    const kp = await this.keypair();
+    if (address && address !== kp.publicKey()) throw new Error("That address is not this browser's test key");
+    return kp;
+  },
+  async signTransaction(xdr, networkPassphrase, address) {
+    const kp = await this.signer(networkPassphrase, address);
+    const tx = (await stellarSdk()).TransactionBuilder.fromXDR(xdr, networkPassphrase);
+    tx.sign(kp);
+    return tx.toXDR();
+  },
+  async signAuthEntry(preimage, networkPassphrase, address) {
+    const kp = await this.signer(networkPassphrase, address);
+    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", fromBase64(preimage)));
+    return toBase64(kp.sign(hash));
+  },
+  disconnect() {
+    // The key stays: it may be the only owner key of an account made with it.
+  },
+  /** The secret key, so its owner can use it elsewhere (for example the CLI). */
+  secret() {
+    return localStorage.getItem(TEST_KEY);
+  },
+  /** Delete the key from this browser. */
+  forget() {
+    localStorage.removeItem(TEST_KEY);
+  },
+};
+
 /** Every wallet the console knows, Varial first. */
-export const WALLETS = [varial];
+export const WALLETS = [varial, testKey];
 export const walletById = (id) => WALLETS.find((w) => w.id === id) || varial;

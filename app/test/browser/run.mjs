@@ -14,7 +14,7 @@ import { consoleInfo, findChrome } from "./cdp.mjs";
 
 const base = (process.argv[2] || "http://localhost:4000").replace(/\/$/, "");
 const here = dirname(fileURLToPath(import.meta.url));
-const suites = ["try.mjs", "pages.mjs", "wallet.mjs", "busy.mjs"];
+const suites = ["try.mjs", "pages.mjs", "wallet.mjs", "testkey.mjs", "busy.mjs"];
 
 try {
   console.log(`browser: ${findChrome()}`);

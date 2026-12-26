@@ -422,6 +422,8 @@ app.use(express.static(join(ROOT, "public")));
 // The Varial wallet's official browser library (formerly @stellar/freighter-api),
 // served from node_modules rather than a CDN.
 app.get("/vendor/varial-sdk.js", (_req, res) => res.sendFile(join(ROOT, "node_modules/@stellar/varial-sdk/build/index.min.js")));
+// The Stellar SDK's browser build, which signs for the test key wallet (public/wallet.js).
+app.get("/vendor/stellar-sdk.js", (_req, res) => res.sendFile(join(ROOT, "node_modules/@stellar/stellar-sdk/dist/stellar-sdk.min.js")));
 // The live site's test shop (src/shop.mjs): x402 routes under /shop, only when its keys are set.
 mountShop(app);
 
@@ -490,6 +492,11 @@ app.get("/api/accounts", async (req, res) => {
   try {
     const owner = String(req.query.owner || "");
     if (!StrKey.isValidEd25519PublicKey(owner)) throw new Error("owner must be a Stellar address (G…)");
+    // Accounts the browser remembers (made or opened there). Hosted, each
+    // instance knows only the accounts it opened itself, so follow these too;
+    // the owner check below reads each one's owner from the chain.
+    const asked = String(req.query.ids || "").split(",").filter((id) => StrKey.isValidContract(id)).slice(0, 10);
+    for (const id of asked) await track(id).catch(() => null);
     const mine = [];
     for (const t of trackers.values()) {
       const r = await t.roles().catch(() => null);

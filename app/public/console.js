@@ -1,7 +1,7 @@
 // Shared script for the owner console pages in /console/. A page holds only some
 // of the containers below; every renderer skips the ones that are missing.
 import { DEAL_OUTCOME, adminDetail, agentStatus, allowanceSummary, checkAllowance, dealsFrom, esc, isAccountId, merchantLabel, short, spentTodayAt, tok, units, untilDeadline, withAccount } from "/console-lib.js";
-import { TESTNET, walletById } from "/wallet.js";
+import { TESTNET, testKey, walletById } from "/wallet.js";
 import { itemLabel, livePay, resultHtml } from "/live.js";
 
 const $ = (id) => document.getElementById(id);
@@ -85,9 +85,17 @@ async function loadOwned() {
   if (owned.address === wallet.address) return;
   owned = { address: wallet.address, list: [] };
   try {
-    owned.list = (await (await fetch(`/api/accounts?owner=${wallet.address}`)).json()).accounts || [];
+    const ids = rememberedIds(wallet.address).join(",");
+    owned.list = (await (await fetch(`/api/accounts?owner=${wallet.address}${ids ? `&ids=${ids}` : ""}`)).json()).accounts || [];
   } catch {}
   renderAccountPick();
+}
+
+/** Accounts this browser remembers for an owner: made here, or open last. The console checks their owner on chain. */
+function rememberedIds(owner) {
+  let made = [];
+  try { made = JSON.parse(localStorage.getItem("revoke-created") || "[]"); } catch {}
+  return [...new Set([...made.filter((m) => m.owner === owner).map((m) => m.id), localStorage.getItem(ACCOUNT_KEY)].filter(isAccountId))];
 }
 
 /** Try as demo: whose account this is and who signs, with a way out. */
@@ -138,7 +146,34 @@ function renderWallet() {
   }
   const role = walletRole(wallet.address);
   const cls = role === "owner" ? "ok" : role === "guardian" ? "warn" : "bad";
-  el.innerHTML = `<span class="wallet-on" title="${esc(wallet.address)}"><span class="mono">${short(wallet.address)}</span>${role ? `<span class="pill ${cls}">${esc(role)}</span>` : ""}<button type="button" class="wallet-x" data-wallet="disconnect" aria-label="Disconnect wallet" title="Disconnect">×</button></span>`;
+  const key = wallet.w.id === testKey.id
+    ? `<button type="button" class="wallet-key" data-testkey="panel" aria-label="This browser's test key: copy or forget it" title="This browser's test key">test key</button>` : "";
+  el.innerHTML = `<span class="wallet-on" title="${esc(wallet.address)}"><span class="mono">${short(wallet.address)}</span>${role ? `<span class="pill ${cls}">${esc(role)}</span>` : ""}${key}<button type="button" class="wallet-x" data-wallet="disconnect" aria-label="Disconnect wallet" title="Disconnect">×</button></span>`;
+}
+
+/** Where the connected wallet signs, for the messages below. */
+const signsIn = () => (wallet?.w.asks === false ? "with this browser's test key" : "in your wallet");
+const NO_WALLET_TEST_KEY = `Or <button type="button" class="link" data-wallet-pick="testkey">use a test key in this browser</button>: a new Stellar testnet key, kept only in this browser.`;
+
+/** The test key's own controls: what it is, copy its secret, forget it. */
+function testKeyAction(btn) {
+  const what = btn.dataset.testkey;
+  if (what === "panel") {
+    return toast(`This browser's test key <span class="mono">${esc(short(wallet?.address || ""))}</span> signs for Stellar testnet only. It is kept in this browser's storage: anyone who can use this browser can use it, and clearing this site's data deletes it.
+      <button type="button" class="link" data-testkey="copy">Copy its secret key</button> (for the CLI) · <button type="button" class="link" data-testkey="forget">Forget it</button>`, true);
+  }
+  if (what === "copy") {
+    return navigator.clipboard.writeText(testKey.secret() || "")
+      .then(() => toast(`<span class="ok">Secret key copied.</span> Keep it private: it owns whatever this test key owns.`, true))
+      .catch(() => toast(`<span class="bad">The browser did not allow copying.</span>`, true));
+  }
+  if (what === "forget") {
+    return confirmClick(btn, () => {
+      testKey.forget();
+      if (wallet?.w.id === testKey.id) disconnectWallet();
+      toast("The test key is deleted from this browser. Accounts it owned can no longer be managed here.", true);
+    });
+  }
 }
 
 /** Ask the wallet for the account; quiet = only if the site was approved before. */
@@ -146,7 +181,7 @@ async function connectWallet(quiet = false, id = remembered() || "varial") {
   const w = walletFor(id);
   try {
     if (!(await w.available())) {
-      if (!quiet) toast(`No Stellar wallet found. Install Varial (formerly Freighter) from <a target="_blank" rel="noopener" href="https://varialwallet.com/">varialwallet.com</a>, then reload this page.`, true);
+      if (!quiet) toast(`No Stellar wallet found. Install Varial (formerly Freighter) from <a target="_blank" rel="noopener" href="https://varialwallet.com/">varialwallet.com</a>, then reload this page. ${NO_WALLET_TEST_KEY}`, true);
       return;
     }
     if (quiet && !(await w.allowed())) return;
@@ -174,7 +209,7 @@ async function connectWallet(quiet = false, id = remembered() || "varial") {
       const role = walletRole(wallet.address);
       const create = owned.list.length ? "" : ` <a href="/console/create.html">Create your own account</a>.`;
       toast(role === "owner"
-        ? `<span class="ok">Wallet connected.</span> Owner actions on this page are now signed in your wallet.`
+        ? `<span class="ok">Wallet connected.</span> Owner actions on this page are now signed ${signsIn()}.`
         : role === "guardian"
           ? `Wallet connected as the guardian. A guardian can freeze the account; everything else needs the owner.`
           : last?.s?.serverSigning
@@ -214,13 +249,13 @@ async function signedByWallet(action, body) {
   if (action === "withdraw") {
     // Two signatures: the owner's authorization for the account, then the transaction.
     const p = await postJSON("/api/wallet/withdraw/prepare", { ...withAcct, source: wallet.address });
-    toast(`<span class="muted">Approve the withdrawal's authorization in your wallet (1 of 2)…</span>`, true);
+    toast(`<span class="muted">${wallet.w.asks === false ? "Signing the withdrawal's authorization with this browser's test key" : "Approve the withdrawal's authorization in your wallet"} (1 of 2)…</span>`, true);
     const signature = await wallet.w.signAuthEntry(p.preimage, p.networkPassphrase, wallet.address);
     ({ xdr, networkPassphrase } = await postJSON("/api/wallet/withdraw/finish", { id: p.id, signature }));
   } else {
     ({ xdr, networkPassphrase } = await postJSON("/api/wallet/prepare", { ...withAcct, action, source: wallet.address }));
   }
-  toast(`<span class="muted">Approve the ${esc(action)} transaction in your wallet…</span>`, true);
+  toast(`<span class="muted">${wallet.w.asks === false ? `Signing the ${esc(action)} transaction with this browser's test key…` : `Approve the ${esc(action)} transaction in your wallet…`}</span>`, true);
   const signed = await wallet.w.signTransaction(xdr, networkPassphrase, wallet.address);
   toast(`<span class="muted">Sending ${esc(action)} to Stellar testnet…</span>`, true);
   return (await postJSON("/api/wallet/submit", { xdr: signed })).tx;
@@ -260,7 +295,7 @@ async function owner(action, body = {}) {
   buttons.forEach((b) => (b.disabled = true));
   try {
     const tx = by === "wallet" ? await signedByWallet(action, body) : (await postJSON(`/api/owner/${action}`, account ? { ...body, account } : body)).tx;
-    toast(`<span class="ok">${esc(action)} confirmed</span> · ${by === "wallet" ? "signed in your wallet" : "signed by this console's test key"} ${txLink(tx)}`);
+    toast(`<span class="ok">${esc(action)} confirmed</span> · ${by === "wallet" ? `signed ${signsIn()}` : "signed by this console's test key"} ${txLink(tx)}`);
   } catch (err) {
     toast(`<span class="bad">${esc(err.message)}</span>`, true);
   }
@@ -503,7 +538,7 @@ function showChooser() {
     <h3><svg aria-hidden="true"><use href="#spark"/></svg>Open an account</h3>
     <div class="tiles">
       <div class="tile"><div class="k">Have an account?</div><div class="v go"><button type="button" class="link" data-wallet="connect">Connect wallet →</button></div><div class="k">Opens the account your wallet owns</div></div>
-      <div class="tile"><div class="k">New here?</div><div class="v go"><a href="/console/create.html">Create your account →</a></div><div class="k">With your wallet, in a few steps</div></div>
+      <div class="tile"><div class="k">New here?</div><div class="v go"><a href="/console/create.html">Create your account →</a></div><div class="k">With Varial, or a test key in this browser</div></div>
       <div class="tile"><div class="k">Just looking?</div><div class="v go"><a href="${tryHref}">Try as demo →</a></div><div class="k">A shared test account, no wallet needed</div></div>
     </div></section>`);
   document.body.classList.add("no-account");
@@ -647,6 +682,10 @@ document.addEventListener("click", (ev) => {
   const c = ev.target.closest("[data-copy], [data-copy-from]");
   if (c) return copy(c);
   if (ev.target.closest(".toast-x")) toast("");
+  const pick = ev.target.closest("[data-wallet-pick]");
+  if (pick) return connectWallet(false, pick.dataset.walletPick);
+  const tk = ev.target.closest("[data-testkey]");
+  if (tk) return testKeyAction(tk);
   const w = ev.target.closest("[data-wallet]");
   if (w) return w.dataset.wallet === "connect" ? connectWallet() : disconnectWallet();
 });
