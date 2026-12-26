@@ -82,6 +82,21 @@ export const LIVE_START_LEDGER = 6451125;
 export const LIVE_AGENT = "GB52U3TVHVTWDVQK4TROLIGFZ2QN3KV7ZFN7A3OEXQPMVFGVTWLGN6Q3";
 /** The facilitator that pays the fee for the live site's payments, so they are labelled x402. */
 export const LIVE_FACILITATOR = "GA22ZKQMCMEAOGE5AY7OLWD7FP5BHTYBFI33DF6GMQAOSWEFGSL2RPEN";
+/**
+ * A hosted key from the environment (HOSTED_…), or null when it is not set.
+ * A value that is not a secret key turns off only the feature that needs it,
+ * not the whole site.
+ */
+export function hostedKey(name) {
+  const value = String(process.env[name] || "").trim();
+  if (!value) return null;
+  try {
+    return Keypair.fromSecret(value);
+  } catch {
+    console.error(`${name} is not a Stellar secret key: the feature that needs it stays off`);
+    return null;
+  }
+}
 /** The live site's watcher: guardian of accounts created there (it can freeze, never spend). */
 export const LIVE_WATCHER = "GADHTB5WX73XSQVF4IRCGDXPJOPWH7V4RNCAWWYI5YTOVKXK32BUDIRB";
 /** Stellar Asset Contracts: native XLM, and Circle's testnet USDC. */

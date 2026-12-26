@@ -21,10 +21,10 @@ import express from "express";
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Keypair, StrKey, scValToNative, TransactionBuilder } from "@stellar/stellar-sdk";
+import { StrKey, scValToNative, TransactionBuilder } from "@stellar/stellar-sdk";
 import {
   ACCOUNT_WASM_HASH, DEFAULT_JUDGE, ESCROW_CONTRACT, LIVE_ACCOUNT, LIVE_AGENT, LIVE_FACILITATOR, LIVE_START_LEDGER, LIVE_WATCHER, PASSPHRASE, ROOT, TOKEN_SYMBOL,
-  TRY_ACCOUNT, TRY_AGENT, TRY_FACILITATOR, TRY_MERCHANTS, TRY_START_LEDGER, fromUnits, key, knownTokens, optional, publicKeyOf, server, symbolOf,
+  TRY_ACCOUNT, TRY_AGENT, TRY_FACILITATOR, TRY_MERCHANTS, TRY_START_LEDGER, fromUnits, hostedKey, key, knownTokens, optional, publicKeyOf, server, symbolOf,
 } from "./config.mjs";
 import { CITIES, catalog, liveOn, livePay, mountShop, shopFacilitator } from "./shop.mjs";
 import { findBursts, recentSpends } from "./watch.mjs";
@@ -63,7 +63,7 @@ const facilitators = new Set([publicKeyOf("facilitator"), TRY_FACILITATOR, LIVE_
 const HOSTED = Boolean(process.env.VERCEL);
 // The watcher's key, which can freeze but never spend: app/.env's guardian,
 // or on the live site HOSTED_WATCHER_SECRET, which must be LIVE_WATCHER.
-const hostedWatcher = HOSTED && process.env.HOSTED_WATCHER_SECRET ? Keypair.fromSecret(process.env.HOSTED_WATCHER_SECRET) : null;
+const hostedWatcher = HOSTED ? hostedKey("HOSTED_WATCHER_SECRET") : null;
 if (hostedWatcher && hostedWatcher.publicKey() !== LIVE_WATCHER) console.error(`HOSTED_WATCHER_SECRET is not LIVE_WATCHER (${LIVE_WATCHER.slice(0, 6)}…): no watcher`);
 const guardianKp = process.env.GUARDIAN_SECRET ? key("guardian") : hostedWatcher?.publicKey() === LIVE_WATCHER ? hostedWatcher : null;
 const watcherKey = guardianKp?.publicKey() ?? null;

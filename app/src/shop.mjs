@@ -18,10 +18,9 @@
 // allowance: the facilitator only pays network fees, and the contract holds
 // the agent to 10 XLM a day, 2 per payment and 3 payments a minute, at
 // merchants A and B only.
-import { Keypair } from "@stellar/stellar-sdk";
 import { paymentMiddleware, x402ResourceServer } from "@x402/express";
 import { ExactStellarScheme } from "@x402/stellar/exact/server";
-import { LIVE_ACCOUNT, LIVE_AGENT, NETWORK, TRY_MERCHANTS, XLM_SAC, toUnits } from "./config.mjs";
+import { LIVE_ACCOUNT, LIVE_AGENT, NETWORK, TRY_MERCHANTS, XLM_SAC, hostedKey, toUnits } from "./config.mjs";
 import { makeFacilitator } from "./facilitator.mjs";
 import { payFor, payingFetch } from "./pay.mjs";
 
@@ -48,9 +47,8 @@ export const ITEMS = [
 /** The shop's items as the pages show them (no internal fields). */
 export const catalog = () => ITEMS.map(({ id, merchant, price, name, source, expect }) => ({ id, merchant, price, name, source, expect }));
 
-const keypair = (name) => (process.env[name] ? Keypair.fromSecret(process.env[name]) : null);
-const facilitatorKp = keypair("HOSTED_FACILITATOR_SECRET");
-const agentKp = keypair("HOSTED_AGENT_SECRET");
+const facilitatorKp = hostedKey("HOSTED_FACILITATOR_SECRET");
+const agentKp = hostedKey("HOSTED_AGENT_SECRET");
 
 /** The shop runs when the live site's facilitator key is set. */
 export const shopOn = Boolean(facilitatorKp);

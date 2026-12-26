@@ -542,3 +542,14 @@ test("watch: recentSpends reads spend events from any contract, page by page", a
   assert.deepEqual(got.map((s) => [s.account, s.agent, s.tx]), [[ACCOUNT, agentKey, "tx0"], [ACCOUNT, agentKey, "tx1"], [ACCOUNT, agentKey, "tx2"]]);
   assert.equal(got[1].at, Date.parse("2026-12-26T10:00:01Z") / 1000);
 });
+
+test("hosted keys: a padded key works, and a bad one turns off only its feature", async () => {
+  const { hostedKey } = await import("../src/config.mjs");
+  const kp = Keypair.random();
+  process.env.TEST_HOSTED_KEY = `  ${kp.secret()}\n`;
+  assert.equal(hostedKey("TEST_HOSTED_KEY").publicKey(), kp.publicKey());
+  process.env.TEST_HOSTED_KEY = "not a key";
+  assert.equal(hostedKey("TEST_HOSTED_KEY"), null);
+  delete process.env.TEST_HOSTED_KEY;
+  assert.equal(hostedKey("TEST_HOSTED_KEY"), null);
+});
