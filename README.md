@@ -21,8 +21,9 @@ signs as a *delegate* of the smart account, and the account's `__check_auth`
 decides whether that signature may move money.
 
 **How people use it:** an owner creates an account and gives an agent its
-allowance from a web page, approving each step in the Varial wallet (no Rust
-or Stellar CLI). An agent pays through a small JavaScript library, the
+allowance from a web page, approving each step in the Varial wallet or
+signing with a test key kept in the browser (no Rust, Stellar CLI or key
+import). An agent pays through a small JavaScript library, the
 `stellar revoke` CLI, or an MCP server that gives Claude, Cursor and other MCP
 clients a pay tool. Merchants keep the official x402 middleware and point it
 at Revoke's facilitator, because the official facilitator rejects payments
@@ -30,15 +31,23 @@ signed for a smart account.
 
 **Who it's for:** anyone running an AI agent that pays for things.
 
-**Quick look:** open <https://revoke-stellar.vercel.app> and press **Try as
-demo**. It opens this project's own account on testnet, view only: that copy
-holds no keys, so owner actions need an account of your own (**Create your
-account**, with the Varial wallet). The same app runs on your machine with
-`cd app && npm install && npm run explorer` at <http://localhost:4000>. To
-watch an agent pay, `npm run quickstart && npm start` sets up a test account
-with Node alone (no Rust) and runs the merchants and the agent; Try as demo
-there opens that local test account, where every owner action works without a
-wallet.
+**Quick look:** open <https://revoke-stellar.vercel.app>.
+
+- **Buy the weather** makes the site's own agent pay a test merchant 0.1 XLM
+  over x402, from the site's own testnet account. **Pay a merchant it may not
+  pay** shows the contract refusing. Each result links its transaction.
+- **Try as demo** opens that account in the console, view only, because the
+  owner key is not on the host. Its overview has more items to buy, including
+  one over the per-payment cap.
+- **Create your account** makes an account of your own, with the Varial wallet
+  or a test key that the page keeps in your browser. The site's watcher
+  becomes its guardian, and freezes it if its agent pays in a burst.
+
+The same app runs on your machine with `cd app && npm install && npm run
+explorer` at <http://localhost:4000>. `npm run quickstart && npm start` sets
+up a test account with Node alone (no Rust) and runs the merchants and the
+agent. Try as demo there opens that local test account, where every owner
+action works without a wallet.
 
 | User | Their problem | What Revoke gives them |
 |---|---|---|
@@ -67,21 +76,23 @@ agent's ordinary key without giving it the funds.
 | Agent pays x402 endpoints from the smart account | ✅ real testnet payments (hashes below) |
 | x402 facilitator that accepts Zipper delegated credentials | ✅ local, extends the official `@x402/stellar` one (see *How x402 works here*) |
 | Explorer: every agent, payment and policy change, labelled by rail, on a landing page plus owner console pages | ✅ `http://localhost:4000` (console at `/console/`) |
-| Owner console in the explorer: grant, revoke, freeze, unfreeze, accept or dispute escrow deals, add money and take it out | ✅ in **Try as demo**, with the owner key `npm run setup` wrote to `app/.env` (that account only), or signed in the owner's wallet (Varial, formerly Freighter), which browser tests have so far covered only with a stand-in wallet; taking money out through a wallet needs a Protocol 27 signature (see Limitations); refuses requests from other websites |
-| **Create an account with a wallet** (`/console/create.html`): test XLM from friendbot, then create the account from the code already on testnet, add money, turn on escrow and give an agent an allowance, each one transaction the wallet signs | ✅ run end to end on testnet by a browser test with a stand-in wallet holding a throwaway key (hashes below); not yet clicked through in Varial itself |
+| Owner console in the explorer: grant, revoke, freeze, unfreeze, accept or dispute escrow deals, add money and take it out | ✅ in **Try as demo**, with the owner key `npm run setup` wrote to `app/.env` (that account only), or signed by the owner's wallet: Varial (formerly Freighter), which browser tests have so far covered only with a stand-in wallet, or the browser test key, which took money out for real on the live site (hashes below); taking money out needs a Protocol 27 signature (see Limitations); refuses requests from other websites |
+| **Create an account with a wallet** (`/console/create.html`): test XLM from friendbot, then create the account from the code already on testnet, add money, turn on escrow and give an agent an allowance, each one transaction the wallet signs | ✅ run end to end on testnet by a browser test with a stand-in wallet holding a throwaway key, and on the live site with the browser test key in headless Chrome (hashes below); not yet clicked through in Varial itself |
+| **Test key wallet**: no wallet to install. The page makes a Stellar key, keeps it in the browser and signs with it, for testnet only | ✅ `public/wallet.js`; it refuses other networks and other addresses, and its secret can be copied for the CLI |
+| **Live payments on the hosted site**: visitors make the site's agent pay test merchants from the site's own account (live weather from Open-Meteo, the top Hacker News story), and watch the contract refuse a payment over the cap or to a merchant not on the list | ✅ <https://revoke-stellar.vercel.app>, real testnet payments (hashes below); the owner key is not on the host |
 | One console for many Revoke accounts: the account `npm run setup` made (**Try as demo**) and accounts created on the Create page, each with its own events, watcher and alerts | ✅ up to 25; the console refuses contracts that do not run the Revoke account code |
 | **MCP server** (`npm run mcp`): `revoke_status`, `revoke_pay`, `revoke_pay_escrow`, `revoke_deal` for Claude, Cursor and other MCP clients | ✅ real testnet payments driven by the MCP SDK's own stdio client (hashes below); not yet tried inside Claude Desktop or Cursor |
 | **Standalone facilitator** (`npm run facilitator`): the standard x402 facilitator API for any merchant's `HTTPFacilitatorClient` | ✅ settled a real testnet payment over HTTP; runs on your machine, nobody hosts it |
 | npm package for agent developers: `revoke/pay`, `revoke/escrow`, `revoke/facilitator`, the `revoke-mcp` and `stellar-revoke` commands | ⚠️ `npm pack` builds it, and it installs and runs in a fresh project; not published |
-| Alerts on unusual spending with automatic freeze | ✅ guardian key freezes on a payment burst; alerts (no freeze) for the same price paid to one merchant 4 times in 30 min, and for disputes |
+| Alerts on unusual spending with automatic freeze | ✅ guardian key freezes on a payment burst; alerts (no freeze) for the same price paid to one merchant 4 times in 30 min, and for disputes. On the hosted site, a scheduled check (GitHub Actions, set to every 5 minutes; GitHub can start it late) freezes accounts that chose the site's watcher; it froze one on testnet (hashes below) |
 | **Escrow with a judge**: the agent pays into a deal, checks the answer, then accepts or disputes; a judge settles disputes; the merchant claims after the window if nobody acts | ✅ second contract `revoke-escrow`, 15 tests, plus 10 integration tests in the account; paid end to end on testnet (hashes below) |
 | Agent checks the answer before accepting (status, JSON, required fields, freshness) | ✅ `app/src/checks.mjs` |
 | Duplicate guard: the same paid GET within 10 minutes is answered from memory instead of paying again | ✅ in the x402 client |
 | Stellar CLI plugin (`stellar revoke …`) for agent checkout and owner controls | ✅ |
 | **Setup with Node only** (`npm run quickstart`): fresh keys with friendbot XLM, an account deployed from the account code already on testnet, its allowance and escrow through the public escrow contract with a judge key of your own; then `npm start` | ✅ run end to end on testnet on 25 December 2026 (UTC) from a clean copy, account [`CBCI6AIA…`](https://stellar.expert/explorer/testnet/contract/CBCI6AIAH7JGH4THCCXQGCMPLHUUIEMXI624QIRNRBBDH4GMXJYU5A52), every transaction signed by the keys quickstart made: x402 and escrow payments, refused payments, a dispute, and the judge's refund |
-| JavaScript unit tests, and a GitHub Actions workflow that runs both test suites and builds the contracts | ✅ 27 tests, `npm test` |
-| Browser tests (`npm run test:browser`): Try as demo, every page at desktop and phone width, the wallet flow with a stand-in wallet, a busy testnet | ✅ 4 suites, owner and wallet requests answered inside the test browser; pass against a console with the shared account's owner key, a fresh clone without it, and the hosted copy |
-| Stellar wallets other than Varial (xBull, LOBSTR, …), passkey sign-in | ❌ **not done**, see *Limitations* |
+| JavaScript unit tests, and a GitHub Actions workflow that runs both test suites and builds the contracts | ✅ 35 tests, `npm test` |
+| Browser tests (`npm run test:browser`): Try as demo, every page at desktop and phone width, the wallet flow with a stand-in wallet, the test key wallet, a busy testnet | ✅ 5 suites, owner and wallet requests answered inside the test browser; pass against a console with the shared account's owner key, and against the live site (view only there, so the 3 checks that need an owner key are skipped) |
+| Stellar wallets other than Varial (xBull, LOBSTR, …), passkey sign-in | ❌ **not done** (the browser test key covers testnet), see *Limitations* |
 | **MPP payments** | ❌ **not done**, see *Limitations* |
 | **Noir proof that a payment followed the policy** | ❌ **not done** |
 | `queryEvents` indexing | ⚠️ uses `getEvents`, see *Limitations* |
@@ -90,7 +101,27 @@ agent's ordinary key without giving it the funds.
 
 All transactions below were made by this code during the hackathon, and each
 was checked as successful on Horizon. Each section says which deployment it
-belongs to.
+belongs to, and who signed.
+
+### The live site: its own account, a live payment, the watcher, the test key
+
+<https://revoke-stellar.vercel.app> pays from an account of its own, so that
+visitors never touch the account the rest of this evidence uses. All of this
+ran on 26 December 2026 (UTC), with the same account code as below.
+
+- Live account: [`CCCL47ONYOQENXLQNBY37XQGHQFUS4BSK4TSC6B27FNNK5F4B3O6SETO`](https://stellar.expert/explorer/testnet/contract/CCCL47ONYOQENXLQNBY37XQGHQFUS4BSK4TSC6B27FNNK5F4B3O6SETO), made by `npm run hosted-setup`. Its owner key is not on the host.
+- Its agent `GB52U3TVHVTWDVQK4TROLIGFZ2QN3KV7ZFN7A3OEXQPMVFGVTWLGN6Q3` may pay 10 XLM a day, 2 per payment and 3 payments a minute, to merchants A and B only.
+- On Vercel: the agent key, the facilitator key `GA22ZKQMCMEAOGE5AY7OLWD7FP5BHTYBFI33DF6GMQAOSWEFGSL2RPEN` (it pays fees) and the watcher key `GADHTB5WX73XSQVF4IRCGDXPJOPWH7V4RNCAWWYI5YTOVKXK32BUDIRB` (it can only freeze). See *Security model*.
+
+| What | Signed by | Transaction |
+|---|---|---|
+| Live account created, funded with 1,000 XLM, agent allowance, escrow on | keys `npm run hosted-setup` made | [`1b1cce78…`](https://stellar.expert/explorer/testnet/tx/1b1cce78718c734e1f12a5ccacc0d8fc9c80653c8baa4282beaa7fb79efa38a5), [`c709360d…`](https://stellar.expert/explorer/testnet/tx/c709360dbeb6e5eee1861759299baed855f261887a374e4929e48fbcfec92f07), [`beea3c14…`](https://stellar.expert/explorer/testnet/tx/beea3c14810d169796a8324f59525178caeaf50379fde028edfb0e2229b32979), [`731dddb1…`](https://stellar.expert/explorer/testnet/tx/731dddb1728b19e63124930b5415d262813fe3c04f66e01bc979105ad54236a3) |
+| A live payment from the site: 0.1 XLM to Merchant A for London's weather (x402) | the site's agent key on Vercel; submitted by its facilitator | [`ca84ff83…`](https://stellar.expert/explorer/testnet/tx/ca84ff83fd96700fd9a134ed6b92080cde4ba228d2212eb74e5ae33af5d531d2) |
+| Watcher proof: account [`CA5Q4EPN…`](https://stellar.expert/explorer/testnet/contract/CA5Q4EPNJZK27ZWPDQXX2QBOQ4KJ6P5JCSWWGRXA2Q2EU3IZNAXCPCHA) created through the site's Create route, so its guardian is the site's watcher; then funded and given an allowance | script-signed: a throwaway owner key stands in for a wallet | [`84eb2d87…`](https://stellar.expert/explorer/testnet/tx/84eb2d87a3739a5003a48b1037d27bdc49feae9eae2ac7ed45a5992ffd11026b), [`6a0c455b…`](https://stellar.expert/explorer/testnet/tx/6a0c455b09c28a62a81ba0955d9daac59fe895ab32d4189266fd7ca9e28e838a), [`97cdaadc…`](https://stellar.expert/explorer/testnet/tx/97cdaadcd3586f4d1436fa2db5385b27b79323e8ad6b8d68e20f07510a3abd32) |
+| Its agent pays the site's shop 3 times within 20 seconds (x402) | a throwaway agent key; submitted by the site's facilitator | [`55b26cdc…`](https://stellar.expert/explorer/testnet/tx/55b26cdc819c3a46f47310cad05401f5204c50ea886829fef5feba72caeb54fb), [`ccc396f2…`](https://stellar.expert/explorer/testnet/tx/ccc396f2f36ffb7200664377fdded303fbfde8ee44e9472e7518eadc5a16b3ca), [`ad53706e…`](https://stellar.expert/explorer/testnet/tx/ad53706e7f789ecf2a8d3bf7137e1267f080b15b44d09c7f4aba28e317cea74b) |
+| The scheduled check froze it: the [watch workflow](https://github.com/SamuelDharshi/Revoke/actions/runs/51944850649) (started by hand) called `/api/watch` | the site's watcher key on Vercel | [`5e02986f…`](https://stellar.expert/explorer/testnet/tx/5e02986f0715966072fd9a48fbc04a54e0360209ceaf424ed0f1fc1572e1f93b) |
+| Test key wallet on the Create page: create the account [`CAPIVTRM…`](https://stellar.expert/explorer/testnet/contract/CAPIVTRMMIGMEYRUBJTC5EKSWWVX273C2BWV7MK7K46UFZL5JYXUEQFQ), add 20 XLM, open the agent's address, give it an allowance | the test key in headless Chrome; a script did the clicking | [`0b869462…`](https://stellar.expert/explorer/testnet/tx/0b86946259b2a71f8e76d9e5f93ff1912082353bebd23874fcd56bbf1d283273), [`86ec4471…`](https://stellar.expert/explorer/testnet/tx/86ec44710c7e295d9e94a320c0a64208c79d7929ac702a1ef31cf235536c1a4d), [`7e475ecf…`](https://stellar.expert/explorer/testnet/tx/7e475ecffef3f08cd8b077c4ada342a17a6bc0eec0758dc0783179f7048da1ad), [`fa0f5f64…`](https://stellar.expert/explorer/testnet/tx/fa0f5f64a480f8f8cd06c711220d30af9f964ab46992cdb68be73376538caf98) |
+| Then 1 XLM taken out from the console: the test key signed the Protocol 27 authorization (`signAuthEntry`) and the transaction | the same test key | [`bf76ea86…`](https://stellar.expert/explorer/testnet/tx/bf76ea863c3692b63fe2dc24018123b0a48356d78c4f91c160076f4a975fcd86) |
 
 ### Current deployment: account with escrow
 
@@ -262,8 +293,11 @@ cd Revoke
 
 ### Your own account, with a wallet
 
-Needs Node 22.12+ and the [Varial](https://varialwallet.com/) browser wallet
-(the Stellar Development Foundation's wallet, formerly Freighter) on Testnet.
+Needs Node 22.12+, and either the [Varial](https://varialwallet.com/) browser
+wallet (the Stellar Development Foundation's wallet, formerly Freighter) on
+Testnet, or no wallet at all: the Create page can make a test key and keep it
+in your browser. The test key signs for testnet only, and anyone who can use
+that browser can use it.
 
 ```bash
 cd app && npm install
@@ -274,9 +308,10 @@ Seven steps: connect the wallet, get test XLM from friendbot, create the
 account (deployed from the Revoke account code already on testnet), add money,
 turn on escrow (optional), give your agent an allowance, then copy the two
 settings your agent needs (`REVOKE_CONTRACT`, `AGENT_SECRET`). Each step that
-changes the account is one transaction, approved in the wallet. The console
-builds each transaction and relays the signed one; it never sees a secret key. The account then shows up on the console's
-other pages.
+changes the account is one transaction, signed by the wallet (Varial asks you
+to approve each one; the test key signs at once). The console builds each
+transaction and relays the signed one; it never sees a secret key. The account
+then shows up on the console's other pages.
 
 With no `app/.env` (a fresh clone), **Try as demo** on the landing page opens
 this project's own account on testnet
@@ -360,10 +395,11 @@ cd app && npm run test:browser                  # against a console on http://lo
 npm run test:browser -- https://revoke-stellar.vercel.app
 ```
 
-Four suites drive a running console in headless Chrome: Try as demo and the
+Five suites drive a running console in headless Chrome: Try as demo and the
 choice screen, every page at desktop and phone width, the wallet flow with a
-stand-in wallet, and a busy testnet. Every owner and wallet request is
-answered inside the test browser, so no test signs or sends a transaction. On
+stand-in wallet, the test key wallet (the page's own code signs, and the test
+checks the signatures), and a busy testnet. Every owner and wallet request is
+answered inside the test browser, so no test sends a transaction. On
 a console without the shared account's owner key (a fresh clone, the hosted
 copy), the checks that need that key are reported as skipped. Needs Chrome,
 Chromium or Edge (set `CHROME` to its path if it is not found). CI runs only
@@ -465,6 +501,18 @@ merchants use a standalone facilitator; `FACILITATOR_PORT` (4020) and
 `REVOKE_MAX_PAYMENT` (5). `ACCOUNT_WASM_HASH` overrides the account code the
 Create page deploys and the console accepts. `EXPLORER_PORT` (4000) moves the
 console.
+
+A hosted copy (on Vercel, `VERCEL` is set) reads no `app/.env`, and only
+three optional keys, each for one feature: `HOSTED_AGENT_SECRET` and
+`HOSTED_FACILITATOR_SECRET` turn on the shop and live payments, and
+`HOSTED_WATCHER_SECRET` turns on the watcher (`WATCH_MAX_AGE_S`, default 1800,
+is how old a burst the scheduled check still acts on). They must be the keys
+of `LIVE_ACCOUNT` in `app/src/config.mjs`. To give your own copy an account
+of its own, run `npm run hosted-setup -- <a file outside the repository>`. It
+makes the keys, deploys and funds the account with Node alone, writes every
+key to that file, and prints the public values for `config.mjs`. Never put
+`OWNER_SECRET`, `REVOKE_CONTRACT` or `GUARDIAN_SECRET` on a host (see
+[SECURITY.md](SECURITY.md)).
 
 ## How it works
 
@@ -634,6 +682,10 @@ rule, for example "this merchant is not on the agent's allowed list".
 | Merchant | Refund its own deal; claim an undisputed deal after its window | Claim before the window ends or while disputed |
 | Console (explorer) | Build transactions for the owner's wallet, relay signed ones, freeze an account whose guardian is its watcher | Sign for the owner, change what the wallet signed, relay anything but console actions (one operation; create only with the Revoke account code and the signer as owner; money only into a Revoke account, or out of one by its owner) |
 | MCP server | Sign payments as the agent | Pay past the account's rules (the account checks every payment), hold funds |
+| Live site's agent key (`HOSTED_AGENT_SECRET`, on Vercel) | Pay from the live account, within its allowance: 10 XLM a day, 2 per payment, 3 a minute, merchants A and B | Pay from any other account, pay anyone else, or pay more |
+| Live site's facilitator key (`HOSTED_FACILITATOR_SECRET`) | Submit the shop's payments and pay their fees | Move any account's money |
+| Live site's watcher key (`HOSTED_WATCHER_SECRET`) | Freeze accounts that chose it as guardian (accounts created on the live site, unless the owner picked "No watcher") | Unfreeze, spend, change anything else |
+| Test key (in the browser) | Everything an owner can, for the accounts it owns | Sign for any network but testnet. Anyone who can use that browser can read it |
 
 Escrow payments count against the same daily budget, caps and rate limit as
 direct ones. The escrow contract checks the agent's own signature, not the
@@ -647,6 +699,13 @@ the owner revokes it or the guardian freezes the account, at the rate limit,
 to merchants on the list. Budgets reset at 00:00 UTC, so two days' budgets can
 go out within minutes either side of midnight. The checks run in the
 contract's `__check_auth`, so they hold for every client, not just this one.
+
+The live site holds no owner key. If its three keys leaked, the most anyone
+could do is spend the live account's 10 XLM a day at merchants A and B (this
+project's own test merchants), pay network fees, or freeze accounts that
+chose the site's watcher. Its owner key, and the guardian key that can
+freeze the live account itself, stay off the host. See also
+[SECURITY.md](SECURITY.md).
 
 Not audited. Testnet only.
 
@@ -709,6 +768,18 @@ facilitator and packaging. Testing those found:
   page shows them, kept the comment as part of the value. The loader now ends
   a value at a space followed by `#`.
 
+Letting the live site pay, guard accounts and sign without a wallet found:
+
+- The hosted keys were read when the server module loaded, so one badly
+  pasted value (a stray newline) would have stopped every route. A bad value
+  now turns off only the feature that needs it.
+- On Vercel each instance remembers only the accounts it opened, so after a
+  reload the console could forget "your account". The browser now sends the
+  accounts it made, and the console checks each one's owner on chain.
+- An alert for a burst that was frozen later, by the scheduled check or by
+  hand, said "past activity, not acted on". It now says it was frozen
+  afterwards, and links the freeze.
+
 ## Limitations
 
 - **MPP is not supported.** `@stellar/mpp` 0.7.1 rejects contract-account
@@ -745,31 +816,43 @@ facilitator and packaging. Testing those found:
   repository, a setting you leave out is filled from `app/.env`, so give both
   or neither. Other agents are granted, shown and revoked from the console, or
   with `--agent` on the CLI.
-- **Wallet signing was tested with a stand-in wallet, not Varial.** Browser
-  tests replaced the wallet library with a script holding a throwaway key;
-  the Create page and the console's owner actions have not yet been clicked
-  through with the real extension. Without a wallet the console signs with
-  the owner key on the server (only for the shared test account in Try as demo).
+- **Varial itself has not signed yet.** Browser tests replaced the wallet
+  library with a script holding a throwaway key, and the browser test key
+  signed real transactions on the live site (hashes above). The Create page
+  and the console's owner actions have not yet been clicked through with the
+  real extension. Without a wallet, the console signs with the owner key on
+  the server, only for the shared test account in Try as demo.
 - **Taking money out asks the wallet to sign a Protocol 27 authorization**
-  (`signAuthEntry` with the new address-bound preimage). The stand-in signed
-  it; a Varial version that cannot read that preimage would refuse. An
-  account made on the Create page has no command-line fallback, because the
-  CLI signs only with the demo owner key in `app/.env`.
-- **Only Varial.** xBull, LOBSTR, Rabet or a Ledger directly, through Stellar
-  Wallets Kit, were not added: none could be tested here with the real
-  extension, and a wallet button that was never tried could fail for users.
-  A Ledger may work through Varial; untested. **No passkeys**: signing in with
-  a passkey needs a new account contract that checks WebAuthn signatures.
-- **The hosted console holds no keys.** <https://revoke-stellar.vercel.app>
-  runs the same explorer with no `app/.env`: Try as demo is view only there,
-  the Create page works with a wallet, and nothing freezes an account
-  automatically. The merchants, the scripted agent and the watcher run only on
-  your machine (`npm start`). It remembers which accounts a wallet owns per
-  server instance, so a returning wallet may have to reopen its account from
-  the link the Create page gave it.
+  (`signAuthEntry` with the new address-bound preimage). The stand-in and the
+  test key signed it; a Varial version that cannot read that preimage would
+  refuse. An account made with Varial on the Create page has no command-line
+  fallback, because the CLI's owner commands sign with `OWNER_SECRET`, and
+  Varial does not hand out keys. A test key's secret can be copied into
+  `OWNER_SECRET`.
+- **Only Varial, and a test key for testnet.** xBull, LOBSTR, Rabet or a
+  Ledger directly, through Stellar Wallets Kit, were not added: none could be
+  tested here with the real extension, and a wallet button that was never
+  tried could fail for users. A Ledger may work through Varial; untested. The
+  test key lives in the browser's storage, where anyone using that browser
+  can read it, so it is for testnet only. **No passkeys**: signing in with a
+  passkey needs a new account contract that checks WebAuthn signatures.
+- **The live site holds three narrow keys, and no owner key.**
+  <https://revoke-stellar.vercel.app> runs the same explorer with no
+  `app/.env`. Its agent pays only from the site's own account, and Try as
+  demo is view only there. Its watcher runs only when the scheduled check
+  calls it, about every 5 minutes (GitHub can start a scheduled run late, and
+  pauses schedules in a repository with no activity for 60 days), or when
+  someone has the account open. So on the live site a burst can go on for a
+  few minutes before the freeze, and the contract's own limits apply all the
+  time.
+- **Anyone can make the live site's agent pay.** The buttons are open to every
+  visitor, and to scripts. The contract still holds that agent to 10 XLM a day
+  and 3 payments a minute, so on a busy day the budget runs out and further
+  payments are refused until 00:00 UTC.
 - The watcher guards only accounts whose guardian is the watcher key of the
-  console you run. An account made on a console without `app/.env`, including
-  the hosted one, gets no auto-freeze; its owner can still freeze it.
+  console you run. An account made on a local console without `app/.env` gets
+  no auto-freeze; one made on the live site gets the site's watcher, unless
+  its owner picks "No watcher". Either way its owner can still freeze it.
 - **The MCP server was tested with the MCP SDK's stdio client**, the way MCP
   apps start servers, not inside Claude Desktop or Cursor. Escrow purchases
   through it need the console's relay (`npm run explorer` with `app/.env`).
@@ -797,7 +880,8 @@ facilitator and packaging. Testing those found:
   dispute. If that console is down for the whole window (120 seconds by
   default), the agent's dispute is never sent and the merchant can claim the
   deal, unless the owner presses Dispute in time from a console with their
-  wallet.
+  wallet. The live site does not relay them at all, so that nobody can spend
+  its watcher key's fees.
 - **Budgets are per agent.** There is no daily cap for the whole account:
   ten agents with 10 XLM a day each can spend 100 XLM a day.
 - **The watcher's burst rule equals the rate limit.** By default it freezes
@@ -817,8 +901,9 @@ facilitator and packaging. Testing those found:
 - The current agent key was funded by friendbot. `npm run setup` now opens
   new agent keys with 2 XLM from the owner instead, because the agent needs
   no funds of its own.
-- The watcher runs as a process. If it is down, the on-chain limits still
-  apply, but nothing freezes the account automatically.
+- The watcher runs as a process (on the live site, when the scheduled check
+  calls it). If it is down, the on-chain limits still apply, but nothing
+  freezes the account automatically.
 
 ## Layout
 
@@ -837,15 +922,22 @@ app/public/landing.js       landing page script
 app/public/console/         owner console pages: Overview, Agents, Activity, How to use it, Create account
 app/public/console.js       console script shared by those pages
 app/public/create.js        the Create account page (wizard)
-app/public/wallet.js        wallet adapter (Varial), the one place wallet APIs are called
+app/public/wallet.js        wallet adapter (Varial, and a test key kept in the browser), the one place wallet APIs are called
+app/public/live.js          the live payment buttons' requests and result lines
 app/public/console-lib.js   console helpers (form checks, status), unit-tested
 app/public/style.css        styles for both (Lexend from Google Fonts, system fonts when offline)
 app/src/quickstart.mjs      setup with Node only (no Rust or Stellar CLI)
-app/server.mjs              entry point of the hosted copy on Vercel (no keys)
+app/src/hosted-setup.mjs    makes the live site's own account, with Node only
+app/src/testnet.mjs         friendbot and send helpers for the two setup scripts
+app/src/shop.mjs            the live site's test shop (x402), and the agent that buys from it
+app/src/watch.mjs           the scheduled watcher's event scan and burst rule
+app/server.mjs              entry point of the hosted copy on Vercel (no owner key)
 app/test/unit.test.mjs      JavaScript unit tests (npm test, run by CI)
 app/test/browser/           browser tests (npm run test:browser), owner actions intercepted
 app/README.md               the package's own README (library, MCP server, facilitator)
 .github/workflows/ci.yml    runs both test suites and builds the contracts
+.github/workflows/watch.yml asks the live site's watcher to look, on a 5-minute schedule
+SECURITY.md                 threat model, the live site's keys, how to report a problem
 docs/                       drafts: a launch post and go-to-market notes (not posted)
 ```
 

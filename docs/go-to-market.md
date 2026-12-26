@@ -17,10 +17,12 @@
 
 ## How someone starts
 
-Wallet, then the Create page, then the agent's two settings, then a first
-payment. What to measure once the console is hosted: accounts created, share
-of new accounts with an allowance, and time from connecting a wallet to the
-agent's first payment.
+On the live site, first a payment the site's own agent makes, so the contract
+can be seen approving and refusing. Then the Create page, with Varial or a
+test key in the browser, then the agent's two settings, then a first payment
+from the user's own agent. What to measure: accounts created, share of new
+accounts with an allowance, and time from connecting a wallet to the agent's
+first payment.
 
 ## Channels
 
@@ -35,17 +37,38 @@ agent's first payment.
 
 | Gap | Why it matters | Next step |
 |---|---|---|
-| The console runs only locally | A new user must install Node | Host the console and the Create page |
-| Merchants need a Revoke-aware facilitator | Ordinary x402 facilitators reject delegated auth | Host the standalone facilitator for testnet merchants |
+| A user's own agent runs on their machine | The live site's agent pays only from the site's own account | A hosted agent runner, or a one-click deploy template |
+| Merchants need a Revoke-aware facilitator | Ordinary x402 facilitators reject delegated auth, and the live site's shop settles only its own sales | Host the standalone facilitator for testnet merchants |
 | Not on npm | Developers copy files today | Publish after a name check and a review of the exports |
-| Varial only, tested with a stand-in | Some users have other wallets | Click through with Varial, then add wallets through Stellar Wallets Kit one by one, each tested with the real extension |
-| No passkeys | Many users have no browser wallet | A passkey account contract (WebAuthn checks) |
+| Varial not yet clicked through | Varial users are the main audience; the browser test key is for testnet only | Click through with Varial, then add wallets through Stellar Wallets Kit one by one, each tested with the real extension |
+| No passkeys | Outside testnet, many users have no browser wallet | A passkey account contract (WebAuthn checks) |
 | Testnet, unaudited | No real money until audited | Audit before mainnet |
+
+## Pricing (a plan, not live)
+
+Nothing is charged today, and nobody has been asked to pay. This is a
+proposal to test with the first users.
+
+- **Free, always:** the contracts, the library, the CLI and the MCP server
+  are open source (MIT). Anyone can run them, and the console, themselves.
+- **Hosted service, for teams that do not want to run servers:** a
+  facilitator that settles their merchants' payments, the watcher with alerts
+  (email or webhook), and a hosted console for many accounts.
+  - Free tier: one account and a monthly allowance of payments, enough to try
+    it.
+  - Paid: a flat monthly fee per organisation, or a small fee per settled
+    payment, whichever proves simpler for the first users. Escrow deals could
+    carry a separate small fee, because the facilitator pays more to open one.
+- **Judges as a service:** later, a neutral judge for escrow disputes, paid
+  per dispute.
+
+The numbers will come from talking to the first ten users and from the real
+fees on mainnet; none are set yet.
 
 ## Next 30 days
 
 1. Record the Create page with Varial; publish those transactions as wallet-signed evidence.
-2. Host the console and the facilitator on testnet.
+2. Host the facilitator for testnet merchants (the console is hosted now).
 3. Publish the package; list the MCP server.
 4. Ask three x402 API sellers to add escrow routes, and five agent developers to try the allowance.
 5. Add one more wallet, tested with its real extension.
