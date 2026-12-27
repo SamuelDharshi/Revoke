@@ -99,7 +99,7 @@ agent's ordinary key without giving it the funds.
 | One console for many Revoke accounts: the account `npm run setup` made (**Try as demo**) and accounts created on the Create page, each with its own events, watcher and alerts | ✅ up to 25; the console refuses contracts that do not run the Revoke account code |
 | **MCP server** (`npm run mcp`): `revoke_status`, `revoke_pay`, `revoke_pay_escrow`, `revoke_deal` for Claude, Cursor and other MCP clients | ✅ real testnet payments driven by the MCP SDK's own stdio client (hashes below); not yet tried inside Claude Desktop or Cursor |
 | **Standalone facilitator** (`npm run facilitator`): the standard x402 facilitator API for any merchant's `HTTPFacilitatorClient` | ✅ settled a real testnet payment over HTTP; runs on your machine, nobody hosts it |
-| npm package for agent developers: `revoke/pay`, `revoke/escrow`, `revoke/facilitator`, the `revoke-mcp` and `stellar-revoke` commands | ⚠️ `npm pack` builds it, and it installs and runs in a fresh project; not published |
+| npm package for agent developers, [`revoke-stellar`](https://www.npmjs.com/package/revoke-stellar): `revoke-stellar/pay`, `revoke-stellar/escrow`, `revoke-stellar/facilitator`, the `revoke-mcp` and `stellar-revoke` commands | ✅ version 0.1.0 published on 27 December 2026 from a team member's npm account; installed from npm in an empty folder, and `stellar-revoke` ran |
 | Alerts on unusual spending with automatic freeze | ✅ guardian key freezes on a payment burst; alerts (no freeze) for the same price paid to one merchant 4 times in 30 min, and for disputes. On the hosted site, the watcher freezes accounts that chose it while someone has the account open, or when a check calls `/api/watch`. That check is set to every 5 minutes on GitHub Actions, but by 26 December 20:40 UTC GitHub had started it on schedule only once (18:45 UTC); the freeze below came from a run started by hand |
 | **Escrow with a judge**: the agent pays into a deal, checks the answer, then accepts or disputes; a judge settles disputes; the merchant claims after the window if nobody acts | ✅ second contract `revoke-escrow`, 15 tests, plus 10 integration tests in the account; paid end to end on testnet (hashes below) |
 | Agent checks the answer before accepting (status, JSON, required fields, freshness) | ✅ `app/src/checks.mjs` |
@@ -872,7 +872,7 @@ Dependencies: `npm audit` reports no known vulnerabilities. `@stellar/stellar-sd
 17.4.0 pins `axios` 1.20.0, which has two published advisories
 (GHSA-6746-99mh-37fc, GHSA-26pv-57r2-4g6r), so `app/package.json` overrides it
 to `^1.23.0` (and `semver`, through the wallet SDK). npm applies overrides only
-in the root project, so a project that installs the packed `app/` needs the
+in the root project, so a project that installs `revoke-stellar` needs the
 same two overrides.
 
 ## Changes during the hackathon
@@ -1061,7 +1061,10 @@ An accessibility suite added to the browser tests found these, also fixed:
 - **The MCP server was tested with the MCP SDK's stdio client**, the way MCP
   apps start servers, not inside Claude Desktop or Cursor. Escrow purchases
   through it need the console's relay (`npm run explorer` with `app/.env`).
-- **Not on npm.** `npm pack` builds the package; it is not published.
+- **The npm package is a first release.** `revoke-stellar` 0.1.0 was
+  published before its own README was updated, so its npm page still shows
+  the old import path `revoke/pay`: use `revoke-stellar/pay`. The next
+  release carries the corrected README.
 - **Escrow is a Revoke protocol, not standard x402.** It uses its own
   headers (`X-Revoke-Escrow`) and needs a merchant that runs `escrowSeller`.
   Ordinary x402 merchants are paid directly as before.

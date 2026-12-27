@@ -1,4 +1,4 @@
-# Revoke (app)
+# revoke-stellar
 
 Spending limits for AI agents on Stellar testnet. An agent pays x402 APIs from a
 Revoke smart account, signing as a delegate; the account checks every payment
@@ -7,7 +7,15 @@ allowed merchants with daily caps, rate limit, expiry, freeze).
 
 This folder is the off-chain half: the library, the `stellar revoke` CLI, the
 MCP server, the facilitator and the owner console. The project README one level
-up explains the contracts, the evidence on testnet and how to run the demo.
+up explains the contracts, the evidence on testnet and how to run the demo:
+<https://github.com/SamuelDharshi/Revoke>.
+
+```bash
+npm install revoke-stellar        # the library, plus the stellar-revoke and revoke-mcp commands
+```
+
+Published on npm as [`revoke-stellar`](https://www.npmjs.com/package/revoke-stellar)
+(the name `revoke` belongs to another package). Testnet only, unaudited.
 
 ## Two settings for an agent
 
@@ -24,7 +32,7 @@ one **Try as demo** opens) and writes `app/.env` instead.
 ## Pay from code
 
 ```js
-import { payingFetch, payFor } from "revoke/pay";        // in this repo: ./src/pay.mjs
+import { payingFetch, payFor } from "revoke-stellar/pay"; // in this repo: ./src/pay.mjs
 const pay = payingFetch();                               // reads the two settings
 const r = await payFor("https://api.example.com/weather", pay);
 // r.ok, r.tx (the payment's transaction), r.body; or r.error with the rule that refused it
@@ -35,7 +43,7 @@ set `TOKEN_CONTRACT` to that token's contract address (C…), or pass
 `payingFetch(agentKeypair, account, { token })`. The CLI and the MCP server
 read the token from the allowance and need neither.
 
-`escrowFetch(url)` from `revoke/escrow` buys through escrow: the money waits in
+`escrowFetch(url)` from `revoke-stellar/escrow` buys through escrow: the money waits in
 the escrow contract until the agent has checked the answer, then it accepts or
 disputes.
 
@@ -43,7 +51,7 @@ disputes.
 
 ```json
 { "mcpServers": { "revoke": {
-    "command": "node", "args": ["/path/to/app/src/mcp.mjs"],
+    "command": "npx", "args": ["-y", "-p", "revoke-stellar", "revoke-mcp"],
     "env": { "REVOKE_CONTRACT": "C…", "AGENT_SECRET": "S…" } } } }
 ```
 
