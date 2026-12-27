@@ -257,6 +257,7 @@ UTC, with new keys made in the browser; the live site's facilitator
 | Deal #3 claimed by the merchant's server after the 120 s window (`claim` needs no signature) | [`465a73a4…`](https://stellar.expert/explorer/testnet/tx/465a73a40204c005320a42469cf4e701eeb20bf03ff4273665aff5722fd8b9f1) |
 | Watcher auto-freezes the account after 3 payments in 60 s (guardian key) | [`800fffdb…`](https://stellar.expert/explorer/testnet/tx/800fffdb295ccfd1d019772cef04147d19747efa35a1dc9009cf4a41ef5b9daa) |
 | Owner unfreezes (`stellar revoke unfreeze`) | [`5735ff98…`](https://stellar.expert/explorer/testnet/tx/5735ff982b592aa41a871cdcf43e3c8a2ac83e3d5f082e0c37f6fa55978ba647) |
+| Owner renews the agent's allowance on 27 December 2026, same limits, now ending 27 March 2027 (`stellar revoke grant … --days 90`, signed by the owner key in `app/.env`) | [`9c8508ac…`](https://stellar.expert/explorer/testnet/tx/9c8508ac86ad669f58c96c861aac2b29bb729d9b1dddd7b38b7d4b5a7bfedb9b) |
 
 A later full `npm run demo` on the same deployment: x402 payments to A and B ([`363a3e20…`](https://stellar.expert/explorer/testnet/tx/363a3e20f0425a74c36495bd24072b16d6996b95d91a9d32e93ecdce90885554), [`19f43408…`](https://stellar.expert/explorer/testnet/tx/19f434080e907eec4b2a0f606837efab0164278825a6847e8d51901cdd89a051)); deal #4 opened and accepted ([`8586cfb1…`](https://stellar.expert/explorer/testnet/tx/8586cfb1e3dd7460acb06512517f7bdac1dbf6e88344613a3d9913b28feb2278), [`b863c699…`](https://stellar.expert/explorer/testnet/tx/b863c6993cbd618ed7998f0f6ccea2d237746a1a0f236a32022dd99ecdc9f8e3)); deal #5 opened and disputed ([`b4a19f5b…`](https://stellar.expert/explorer/testnet/tx/b4a19f5b67607e880a70066a58214560fcc63dcec18a15242b0def3da6a27817), [`220d0b1b…`](https://stellar.expert/explorer/testnet/tx/220d0b1bf8c5c4f2ae3be4fa4ac7f3ef05dfba076c8ec2ee48e555b84a8b3869)). Deal #5 was
 refunded by the judge key on 25 December 2026
@@ -954,8 +955,10 @@ An accessibility suite added to the browser tests found these, also fixed:
   and the XLM those four contracts hold, kept in the XLM token contract
   ([33f8d650…](https://stellar.expert/explorer/testnet/tx/33f8d650ba0b334b07129cb494d4e7fc3c16c2f5fab1950ab86047fdaf36d72a)).
   Each allowance still ends on its own date: the shared test account's agent
-  on 23 January 2027 (20:32 UTC), after which payments need a new allowance
-  from the owner; the Varial account's on 25 January 2027; the live
+  on 27 March 2027 (renewed by the owner on 27 December 2026,
+  [`9c8508ac…`](https://stellar.expert/explorer/testnet/tx/9c8508ac86ad669f58c96c861aac2b29bb729d9b1dddd7b38b7d4b5a7bfedb9b)),
+  after which payments need a new allowance from the owner; the Varial
+  account's on 25 January 2027; the live
   account's on 26 March 2027.
 - **Your own agent on the website pays only while you click.** The Create
   page's agent key buys from the test shop when you press a button; no agent
