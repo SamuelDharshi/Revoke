@@ -594,6 +594,17 @@ stellar revoke grant --budget 10 --per-call 2 --merchant G…A:5 --merchant G…
 
 Without `npm link`, use `npm run revoke -- <command>`.
 
+Or install it from npm, with no copy of the repository:
+[`revoke-stellar`](https://www.npmjs.com/package/revoke-stellar), published
+on 27 December 2026 from a team member's npm account. It installs the same
+two commands, `stellar-revoke` and `revoke-mcp`, and holds no keys: give it
+`REVOKE_CONTRACT` and `AGENT_SECRET` in the environment.
+
+```bash
+npm install -g revoke-stellar
+REVOKE_CONTRACT=C… AGENT_SECRET=S… stellar revoke status
+```
+
 The agent's commands (`status`, `pay`, `pay --escrow`) need the same two
 settings as any agent, `REVOKE_CONTRACT` and `AGENT_SECRET`, from the
 environment or `app/.env`, and pay in the token the allowance names. The

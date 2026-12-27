@@ -1,5 +1,5 @@
 {
-  "name": "revoke",
+  "name": "revoke-stellar",
   "version": "0.1.0",
   "description": "Revoke: revocable, policy-bound agent spending on Stellar",
   "scripts": {
@@ -26,7 +26,7 @@
     "url": "git+https://github.com/SamuelDharshi/Revoke.git",
     "directory": "app"
   },
-  "homepage": "https://github.com/SamuelDharshi/Revoke#readme",
+  "homepage": "https://revoke-stellar.vercel.app",
   "bugs": "https://github.com/SamuelDharshi/Revoke/issues",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
@@ -52,7 +52,6 @@
     "./facilitator": "./src/facilitator.mjs",
     "./package.json": "./package.json"
   },
-  "private": true,
   "bin": {
     "stellar-revoke": "bin/stellar-revoke.mjs",
     "revoke-mcp": "src/mcp.mjs"
