@@ -44,8 +44,8 @@ signed for a smart account.
   becomes its guardian, and freezes it if its agent pays in a burst. Varial
   signs every step of that page. It cannot sign a direct **Take out** in the
   console, so with Varial the console takes the money out through a one-time
-  allowance, approved in two steps (run by a script on testnet, not yet
-  clicked through in Varial; see *Limitations*).
+  allowance, approved in two steps (clicked through in Varial on the live
+  site on 27 December 2026, with Freeze and Unfreeze; hashes below).
 - **Try your agent now**, the Create page's last step: make an agent key in
   your browser, give it an allowance, and watch it buy from the site's test
   shop over x402, paying from your own account under your own limits. A
@@ -86,7 +86,7 @@ agent's ordinary key without giving it the funds.
 | Agent pays x402 endpoints from the smart account | ✅ real testnet payments (hashes below) |
 | x402 facilitator that accepts Zipper delegated credentials | ✅ local, extends the official `@x402/stellar` one (see *How x402 works here*) |
 | Explorer: every agent, payment and policy change, labelled by rail, on a landing page plus owner console pages | ✅ `http://localhost:4000` (console at `/console/`) |
-| Owner console in the explorer: grant, revoke, freeze, unfreeze, accept or dispute escrow deals, add money and take it out | ✅ in **Try as demo**, with the owner key `npm run setup` wrote to `app/.env` (that account only), or signed by the owner's wallet: the browser test key, which took money out for real on the live site, or Varial (formerly Freighter), which cannot sign a direct *Take out*, so the console takes money out through a one-time allowance instead (run by a script through a local console and through the live site, not yet clicked through in Varial; Freeze and Unfreeze not yet tried in Varial); refuses requests from other websites |
+| Owner console in the explorer: grant, revoke, freeze, unfreeze, accept or dispute escrow deals, add money and take it out | ✅ in **Try as demo**, with the owner key `npm run setup` wrote to `app/.env` (that account only), or signed by the owner's wallet: the browser test key, which took money out for real on the live site, or Varial (formerly Freighter), which cannot sign a direct *Take out*, so the console takes money out through a one-time allowance instead (clicked through by hand in Varial on the live site on 27 December 2026, with Freeze and Unfreeze, each approval by the account's owner, a team member; also run by a script through a local console and through the live site); refuses requests from other websites |
 | **Create an account with a wallet** (`/console/create.html`): test XLM from friendbot, then create the account from the code already on testnet, add money, turn on escrow and give an agent an allowance, each one transaction the wallet signs | ✅ clicked through by hand in Varial on the live site on 26 December 2026, each approval by the account's owner, a team member; also run end to end by a browser test with a stand-in wallet holding a throwaway key, and on the live site with the browser test key in headless Chrome (hashes below) |
 | **Your own agent on the Create page** (a console with the test shop, such as the live site): an agent key made and kept in the browser gets an allowance from the owner, then buys from the test shop over x402, paying from the owner's account | ✅ clicked through by a script in headless Chrome with the browser test key, on a console started with the test shop on and on the live site (hashes below); a browser test checks the page's signature against the live site; not yet clicked through by hand |
 | **Test key wallet**: no wallet to install. The page makes a Stellar key, keeps it in the browser and signs with it, for testnet only | ✅ `public/wallet.js`; it refuses other networks and other addresses, and its secret can be copied for the CLI |
@@ -163,7 +163,7 @@ Its window said: "Varial is set to a different account. This authorization is
 for CBP3...W2UX. Signing this authorization is not possible at the moment."
 Nothing was sent, and the console now says so in plain words. The browser
 test key does sign it ([`bf76ea86…`](https://stellar.expert/explorer/testnet/tx/bf76ea863c3692b63fe2dc24018123b0a48356d78c4f91c160076f4a975fcd86),
-above). Freeze and Unfreeze have not been tried in Varial yet.
+above).
 
 Since then the console takes money out with Varial another way, through a
 one-time allowance. A key made in the page, never saved, gets test XLM for
@@ -172,8 +172,20 @@ key that can pay only the owner's own address, that amount, once, within a
 day. The key authorizes the transfer as the account's Protocol 27 delegate,
 the way an agent pays, and sends it. Then the owner approves removing the
 allowance. Varial signs only two ordinary owner transactions, like the
-allowance above. This has not been clicked through in Varial yet. On 26
-December 2026 a script ran the same steps through the console's API, end to
+allowance above. On 27 December 2026 the account's owner, a team member,
+clicked it through on the live site in Varial, then froze and unfroze the
+account there. Each owner approval was clicked by hand in Varial:
+
+| Step | Signed by | Transaction |
+|---|---|---|
+| *Take out* 1 XLM, 1 of 2: a one-time allowance for a key made in the page, `GB7A6F…`: only to the owner's address, 1 XLM, once, for one day | Varial, approved by hand | [`6a6afdf3…`](https://stellar.expert/explorer/testnet/tx/6a6afdf3016444e4a1a570fc619cea52c0025e0766e6098ded72f204fe45a49a) |
+| The one-time key moves 1 XLM from the account to the owner's address (Horizon shows the owner credited 1 XLM) | the one-time key, which also paid the fee | [`83b0006a…`](https://stellar.expert/explorer/testnet/tx/83b0006ad8cf7ab6b2d3861cf8dadb460afef619bd304a4218923b21985f598b) |
+| *Take out*, 2 of 2: remove the one-time allowance | Varial, approved by hand | [`e65a8c5f…`](https://stellar.expert/explorer/testnet/tx/e65a8c5f1700b8b4b5854327e96780ffc34fafd7ce9955785779187e25177e6f) |
+| *Freeze all agents* | Varial, approved by hand | [`bb62d1b5…`](https://stellar.expert/explorer/testnet/tx/bb62d1b575d1c4fa5a16c0633cfe9188f9a5d3ea65ccefa3dc55c3df4254e2ce) |
+| *Unfreeze* | Varial, approved by hand | [`e5a0ab08…`](https://stellar.expert/explorer/testnet/tx/e5a0ab082d2259e856a97c9f76998b586b9423730f0658120dc70d43bf67759e) |
+
+Before that, on 26
+December 2026, a script ran the same steps through the console's API, end to
 end, with throwaway keys standing in for the wallet and for the one-time key,
 so every step below is script-signed. First through a console on a team
 member's computer, on a throwaway account:
@@ -979,10 +991,10 @@ An accessibility suite added to the browser tests found these, also fixed:
   repository, a setting you leave out is filled from `app/.env`, so give both
   or neither. Other agents are granted, shown and revoked from the console, or
   with `--agent` on the CLI.
-- **Varial: the Create page works by hand; Take out is not tried in it yet.** On
-  26 December 2026 a team member clicked the Create page through in Varial
-  on the live site, approving each step in the extension (hashes above).
-  Freeze and Unfreeze have not been tried in Varial yet. Browser tests
+- **Varial is tried by hand by one person, a team member.** On 26 December
+  2026 the account's owner clicked the Create page through in Varial on the
+  live site, and on 27 December *Take out*, Freeze and Unfreeze (hashes
+  above). No one outside the team has tried it. Browser tests
   replace the wallet library with a script holding a throwaway key, and the
   browser test key signed real transactions on the live site. Without a
   wallet, the console signs with the owner key on the server, only for the
@@ -994,7 +1006,7 @@ An accessibility suite added to the browser tests found these, also fixed:
   refuses. With Varial the console therefore takes money out through a
   one-time allowance: two approvals in Varial instead of one, and a key made
   in the page that pays its own fee from friendbot (see the Varial section;
-  run by a script on testnet, not yet clicked through in Varial). The
+  clicked through by hand in Varial on 27 December 2026). The
   browser test key signs the direct withdrawal. The CLI's owner commands
   sign with `OWNER_SECRET`, and Varial does not hand out keys, so for an
   account made with Varial the console is the way out. (A test key's secret
