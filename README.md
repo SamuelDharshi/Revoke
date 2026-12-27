@@ -1,81 +1,130 @@
+<p align="center"><img src="docs/images/logo.png" alt="Revoke logo" width="128"></p>
+
 # Revoke
 
 [![ci](https://github.com/SamuelDharshi/Revoke/actions/workflows/ci.yml/badge.svg)](https://github.com/SamuelDharshi/Revoke/actions/workflows/ci.yml)
 
+![Revoke: your agent, your money, your rules](docs/images/banner.png)
+
 **An allowance for your AI agent that you can take back instantly.**
 
-Revoke is a Soroban smart account on Stellar. A person (the owner) keeps the
-funds and gives an AI agent a spending allowance: a daily budget, a per-call
-cap, a rate limit, a list of merchants with a daily cap each, one allowed
-token and an expiry date. The agent pays for APIs over **x402** from that account. It never holds
-the money, and the owner can revoke or freeze it in one transaction.
+- **Live site (testnet):** <https://revoke-stellar.vercel.app>
+- **npm:** [`revoke-stellar`](https://www.npmjs.com/package/revoke-stellar) (the library, the `stellar revoke` CLI and the MCP server)
+- **Built on:** Stellar, Soroban, Protocol 27 "Zipper" delegated auth, x402
 
-For paid data whose quality matters, the agent can pay **into escrow**
-instead: the money is held by a second contract until the agent checks the
-answer. A good answer releases it to the merchant; a bad one is disputed and a
-judge, named in the deal, decides. If the agent says nothing, the merchant
-claims it after a short window.
+## The problem
 
-It is built on **Protocol 27 "Zipper" delegated authentication**: the agent
-signs as a *delegate* of the smart account, and the account's `__check_auth`
-decides whether that signature may move money.
+- AI agents now pay for things on their own: API data, reports, services.
+- To pay, an agent needs a **funded wallet or key**.
+- One bug, an endless loop or a malicious prompt can **drain that wallet**, and by the time you notice it is too late.
 
-**How people use it:** an owner creates an account and gives an agent its
-allowance from a web page, approving each step in the Varial wallet or
-signing with a test key kept in the browser (no Rust, Stellar CLI or key
-import). An agent pays through a small JavaScript library, the
-`stellar revoke` CLI, or an MCP server that gives Claude, Cursor and other MCP
-clients a pay tool. Merchants keep the official x402 middleware and point it
-at Revoke's facilitator, because the official facilitator rejects payments
-signed for a smart account.
+## The solution
 
-**Who it's for:** anyone running an AI agent that pays for things:
-developers whose agents buy API data over x402, people who let Claude, Cursor
-or another MCP client spend for them, agent platforms that should not hold
-their customers' money, and API sellers who want agent customers. Who to reach
-first and how is in the team's [go-to-market notes](docs/go-to-market.md);
-nobody outside the team uses Revoke yet.
+- Your money stays in a **Revoke smart account on Stellar that you own**. The agent never holds it.
+- The agent gets only an **allowance**, checked by the contract on every payment:
+  - a **daily budget** and a **cap per payment**;
+  - **approved merchants only**, each with its own daily cap;
+  - a **rate limit** (at most N payments in any window);
+  - **one token** and an **expiry date**.
+- A payment inside the limits settles in seconds. One outside them is **refused, with the reason, and no money moves**.
+- The owner can **freeze all agents** or **revoke** one, in one transaction.
 
-**Quick look:** open <https://revoke-stellar.vercel.app>.
+## Why now
 
-- **Buy the weather** makes the site's own agent pay a test merchant 0.1 XLM
-  over x402, from the site's own testnet account. **Pay a merchant it may not
-  pay** shows the contract refusing. Each result links its transaction.
-- **Try as demo** opens that account in the console, view only, because the
-  owner key is not on the host. Its overview has more items to buy, including
-  one over the per-payment cap.
-- **Create your account** makes an account of your own, with the Varial wallet
-  or a test key that the page keeps in your browser. The site's watcher
-  becomes its guardian, and freezes it if its agent pays in a burst. Varial
-  signs every step of that page. It cannot sign a direct **Take out** in the
-  console, so with Varial the console takes the money out through a one-time
-  allowance, approved in two steps (clicked through in Varial on the live
-  site on 27 December 2026, with Freeze and Unfreeze; hashes below).
-- **Try your agent now**, the Create page's last step: make an agent key in
-  your browser, give it an allowance, and watch it buy from the site's test
-  shop over x402, paying from your own account under your own limits. A
-  payment within them goes through; one outside them is refused, with the
-  reason. The key stays in your browser: the site builds each payment and
-  the key signs only the account's authorization.
+- In 2026, agents started paying for APIs over **x402** on Stellar.
+- **Protocol 27 "Zipper"** added delegated auth: the agent signs as a *delegate* of the smart account, and the account's `__check_auth` decides whether that signature may move money. A smart account can trust an agent's own key without handing it the funds.
+- Stellar payments settle in seconds, with fees of 0.0017 to 0.0077 XLM for the testnet x402 payments below.
 
-The same app runs on your machine with `cd app && npm install && npm run
-explorer` at <http://localhost:4000>. `npm run quickstart && npm start` sets
-up a test account with Node alone (no Rust) and runs the merchants and the
-agent. Try as demo there opens that local test account, where every owner
-action works without a wallet.
+## Who it's for
 
 | User | Their problem | What Revoke gives them |
 |---|---|---|
-| Developer with an agent that buys API data over x402 | A bug or a bad prompt can drain a wallet the agent holds | A hard daily cap, a per-payment cap, a rate limit and an approved-merchant list the agent cannot get around |
-| Startup running several agents | Shared keys, no per-agent budgets, painful offboarding | One account, a separate allowance per agent, one-click revoke |
-| Agent platform hosting agents for customers | Holding customer funds is a liability | Customers keep the funds; the platform can only sign within each customer's rules |
-| Finance or security team | No audit trail or emergency stop for AI spending | Every payment and policy change on-chain, a guardian that can freeze but not spend |
+| Developer whose agent buys API data over x402 | A bug or a bad prompt can drain a wallet the agent holds | Hard daily and per-payment caps, a rate limit and a merchant list the agent cannot get around |
+| People who let Claude, Cursor or another MCP client spend | No limit on what the assistant can pay | An MCP pay tool that can only spend within the owner's rules |
+| Startup running several agents | Shared keys, no per-agent budgets | One account, a separate allowance per agent, one-click revoke |
+| Agent platform hosting agents for customers | Holding customer funds is a liability | Customers keep the funds; the platform signs only within each customer's rules |
+| API seller | Wants agents as paying customers | Standard x402, paid from accounts with enforced limits |
 
-Why Stellar: payments settle in seconds, with fees of 0.0017 to 0.0077 XLM for
-the testnet x402 payments below (paid by the facilitator; opening an escrow
-deal cost 0.014 to 0.025 XLM), x402 is live
-on Stellar, and Protocol 27's delegated auth lets a smart account trust an
-agent's ordinary key without giving it the funds.
+Nobody outside the team uses Revoke yet. Who to reach first, and how, is in the [go-to-market notes](docs/go-to-market.md).
+
+## Features
+
+- **Smart account with allowances:** grant, scope, expire and revoke per agent; several agents per account.
+- **Freeze and revoke:** one transaction each. An optional **guardian (watcher) key** freezes on a burst of payments and can never spend.
+- **x402 from a smart account:** a facilitator that accepts delegate-signed payments (the official one rejects them).
+- **Escrow with a judge:** the agent pays into a deal and checks the answer; a bad answer is disputed and the judge decides.
+- **Three ways for an agent to pay:** the `payingFetch()` JavaScript library, the `stellar revoke` CLI, and an **MCP server** for Claude, Cursor and other MCP clients.
+- **Web console:** create an account with the Varial wallet or a browser test key (no Rust, Stellar CLI or key import), give an agent an allowance, and watch it pay or be refused, live.
+
+## Architecture
+
+![Architecture: owner, Revoke smart account, agent, merchant, facilitator, guardian, escrow](docs/images/architecture.jpg)
+
+- **Owner:** owns the account; grants allowances, freezes, revokes, adds and takes out money.
+- **AI agent:** holds only its own delegate key. It has no funds.
+- **Merchant:** sells data over x402. **Facilitator:** submits each payment to Stellar.
+- **Revoke smart account (Soroban):** checks every rule in `__check_auth` before money moves.
+- **Guardian watcher:** may freeze, never spend. **Escrow + judge:** holds money until the data is checked.
+
+## How one payment flows
+
+![Payment flow: request, 402, delegate signature, facilitator, rule check, paid or refused](docs/images/workflow.jpg)
+
+1. The agent asks a merchant for data (`GET /weather`).
+2. The merchant answers **402 Payment Required**.
+3. The agent signs the payment as a delegate of the account.
+4. The facilitator submits it to Stellar.
+5. The smart account checks every rule on chain.
+6. Inside the limits, the merchant is paid and returns the data. Outside them, the payment is refused, with the reason.
+
+## Screenshots (live site, Stellar testnet)
+
+| | |
+|---|---|
+| ![Home page of the live site](docs/images/screenshot-landing.jpg) | ![Setting an allowance on the Create page](docs/images/screenshot-allowance.jpg) |
+| **Home page:** try the site's agent, or create your own account | **Allowance:** budget, cap, rate limit, expiry and merchants, in plain words before saving |
+| ![The agent's payment, paid](docs/images/screenshot-paid.jpg) | ![A payment refused by the rate limit](docs/images/screenshot-refused-rate-limit.jpg) |
+| **Paid:** the agent pays 0.1 XLM from the owner's account | **Refused:** a 3rd payment within a minute, refused by the rate limit |
+| ![The account frozen in the console](docs/images/screenshot-frozen.jpg) | ![The allowance on chain in Stellar Expert](docs/images/screenshot-stellar-expert-allowance.jpg) |
+| **Frozen:** one click, and no agent can pay | **On chain:** Stellar Expert shows the `grant` call with every limit |
+
+## Proof on Stellar Expert: one account, every rule
+
+Recorded on the live site on 27 December 2026 (UTC) with a new account,
+[`CAXUVE3V…LKJJ`](https://stellar.expert/explorer/testnet/contract/CAXUVE3VON4A2FZ4IAZALKTP65AEW6H556VWVBVN44IZXVJ5GNG5LKJJ).
+A script clicked through the Create page and the console in headless Chrome.
+The owner and the agent were keys the page made and kept in that browser, so
+every owner step was signed by the browser test key, and the agent's payments
+were authorized by the agent's browser key and submitted by the site's
+facilitator. Each hash was checked as successful on Horizon.
+
+The allowance: 0.6 XLM a day, at most 0.25 per payment, at most 2 payments in
+any 60 seconds, 30 days, only Merchant A (0.15 a day) and Merchant B (5 a day).
+
+| Step | Result | Transaction |
+|---|---|---|
+| Agent buys the weather from Merchant A, 0.1 XLM | ✅ paid | [`80730213…`](https://stellar.expert/explorer/testnet/tx/80730213b48077277b1486d4a0dd366427c8c47a8441410dc40a169813b0bd2b) |
+| Agent buys a headline from Merchant B, 0.2 XLM | ✅ paid | [`988812dc…`](https://stellar.expert/explorer/testnet/tx/988812dc27e0c48d3ca825fd85b994a7b5e2c7ba70ed3f54d577817104d5da35) |
+| Another headline, right away | ❌ "rate limit: at most 2 payments in any 60s" | none: no money moved |
+| Data feed from Merchant C | ❌ "this merchant is not on the agent's allowed list" | none |
+| Premium report, 3 XLM | ❌ "3 is over the 0.25 per-payment cap" | none |
+| Another weather from Merchant A | ❌ "this merchant's daily cap would be exceeded (0.1 of 0.15)" | none |
+| Another headline after 0.5 XLM spent | ❌ "the daily budget would be exceeded (0.5 of 0.6 already spent)" | none |
+| Owner freezes the account | ✅ frozen | [`06edade8…`](https://stellar.expert/explorer/testnet/tx/06edade82cbd822887d44473c1e40b5bd1ad9665528e5b941ea26013cc5fd94f) |
+| Agent tries to pay while frozen | ❌ "the account is frozen" | none |
+| Owner unfreezes | ✅ | [`c5d5faff…`](https://stellar.expert/explorer/testnet/tx/c5d5faff438e3bc85a991d19961a2c7e9f5b67c9470efa251ae7bd736a6c968d) |
+| Owner revokes the agent | ✅ allowance gone | [`c2db5fb6…`](https://stellar.expert/explorer/testnet/tx/c2db5fb6a175bd1af42c80ae5a9c4c0e4d1f3c7a2dcfb9e1cef5dcd21638b6b9) |
+
+![A payment on Stellar Expert](docs/images/screenshot-stellar-expert-payment.jpg)
+
+More deployments and transactions, each labelled by who signed, are in
+[On-chain evidence](#on-chain-evidence-stellar-testnet) below.
+
+## Try it
+
+- **In two minutes:** open <https://revoke-stellar.vercel.app>, press **Buy the weather** (paid), then **Pay a merchant it may not pay** (refused). Each result links its transaction.
+- **Your own account:** press **Create your account**, use the Varial wallet or a test key in your browser, give your agent an allowance, and try every rule yourself in **Try your agent now**.
+- **On your machine:** `cd app && npm install && npm run explorer` serves the same app at <http://localhost:4000>. `npm run quickstart && npm start` sets up a test account with Node alone (no Rust) and runs the merchants and the agent. Full steps are in [How to run](#how-to-run).
 
 ## What works today (testnet)
 
@@ -1151,6 +1200,7 @@ app/README.md               the package's own README (library, MCP server, facil
 SECURITY.md                 threat model, the live site's keys, how to report a problem
 docs/go-to-market.md        who it is for, who to reach first, pricing ideas (a plan, not launched)
 docs/launch-post.md         draft launch post (not posted)
+docs/images/                logo, banner, diagrams and screenshots used in this README
 ```
 
 ## License
