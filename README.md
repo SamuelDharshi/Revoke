@@ -88,7 +88,7 @@ agent's ordinary key without giving it the funds.
 | Explorer: every agent, payment and policy change, labelled by rail, on a landing page plus owner console pages | ✅ `http://localhost:4000` (console at `/console/`) |
 | Owner console in the explorer: grant, revoke, freeze, unfreeze, accept or dispute escrow deals, add money and take it out | ✅ in **Try as demo**, with the owner key `npm run setup` wrote to `app/.env` (that account only), or signed by the owner's wallet: the browser test key, which took money out for real on the live site, or Varial (formerly Freighter), which cannot sign a direct *Take out*, so the console takes money out through a one-time allowance instead (run by a script through a local console and through the live site, not yet clicked through in Varial; Freeze and Unfreeze not yet tried in Varial); refuses requests from other websites |
 | **Create an account with a wallet** (`/console/create.html`): test XLM from friendbot, then create the account from the code already on testnet, add money, turn on escrow and give an agent an allowance, each one transaction the wallet signs | ✅ clicked through by hand in Varial on the live site on 26 December 2026, each approval by the account's owner, a team member; also run end to end by a browser test with a stand-in wallet holding a throwaway key, and on the live site with the browser test key in headless Chrome (hashes below) |
-| **Your own agent on the Create page** (a console with the test shop, such as the live site): an agent key made and kept in the browser gets an allowance from the owner, then buys from the test shop over x402, paying from the owner's account | ✅ clicked through by a script in headless Chrome with the browser test key, on a console started with the test shop on (hashes below); a browser test checks the page's signature against the live site; not yet clicked through by hand |
+| **Your own agent on the Create page** (a console with the test shop, such as the live site): an agent key made and kept in the browser gets an allowance from the owner, then buys from the test shop over x402, paying from the owner's account | ✅ clicked through by a script in headless Chrome with the browser test key, on a console started with the test shop on and on the live site (hashes below); a browser test checks the page's signature against the live site; not yet clicked through by hand |
 | **Test key wallet**: no wallet to install. The page makes a Stellar key, keeps it in the browser and signs with it, for testnet only | ✅ `public/wallet.js`; it refuses other networks and other addresses, and its secret can be copied for the CLI |
 | **Live payments on the hosted site**: visitors make the site's agent pay test merchants from the site's own account (live weather from Open-Meteo, the top Hacker News story), and watch the contract refuse a payment over the cap or to a merchant not on the list | ✅ <https://revoke-stellar.vercel.app>, real testnet payments (hashes below); the owner key is not on the host |
 | One console for many Revoke accounts: the account `npm run setup` made (**Try as demo**) and accounts created on the Create page, each with its own events, watcher and alerts | ✅ up to 25; the console refuses contracts that do not run the Revoke account code |
@@ -224,6 +224,17 @@ The same run asked for the 3 XLM report ("3 is over the 2 per-payment cap")
 and Merchant C's feed ("this merchant is not on the agent's allowed list").
 The contract refused both when the payment was simulated, so nothing was
 sent.
+
+The same script then ran on the live site, on 27 December 2026 at 00:06
+UTC, with new keys made in the browser; the live site's facilitator
+`GA22ZKQM…` sent the payment. The two refusals came out the same:
+
+| Step | Signed by | Transaction |
+|---|---|---|
+| Create account `CDZMBJIL…` | the browser test key | [`1475425d…`](https://stellar.expert/explorer/testnet/tx/1475425d2543e3b3cab191ad92b6566839c0720f4f72ece290aeaba1c52f322f) |
+| Add 20 XLM | the browser test key | [`34df02f4…`](https://stellar.expert/explorer/testnet/tx/34df02f4c5f6a3430360aabfa2fb822bd1aed99a28d711ae9a5776a3b5b40bf2) |
+| Allowance for the agent key `GBRG2VIV…`: 10 XLM a day, 2 per payment, 3 a minute, Merchants A and B | the browser test key | [`5d4a188c…`](https://stellar.expert/explorer/testnet/tx/5d4a188cc3ebada95444cc311f891e85de10a930d6f8c803e5688bac4fea071c) |
+| The agent buys the weather: 0.1 XLM from the account to Merchant A, over x402 | the agent key signed the account's authorization; the live site's facilitator sent it and paid the fee | [`e4f96938…`](https://stellar.expert/explorer/testnet/tx/e4f96938715542423f6fe0dab807e05f4adb6e86a9f624d31a9296864165ebed) |
 
 ### Current deployment: account with escrow
 
