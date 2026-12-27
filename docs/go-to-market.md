@@ -37,7 +37,7 @@ first payment.
 
 | Gap | Why it matters | Next step |
 |---|---|---|
-| A user's own agent runs on their machine | The live site's agent pays only from the site's own account | A hosted agent runner, or a one-click deploy template |
+| A user's own agent runs on their machine | On the live site, a user's own agent pays only while they click (the Create page's agent key, kept in the browser) | A hosted agent runner, or a one-click deploy template |
 | Merchants need a Revoke-aware facilitator | Ordinary x402 facilitators reject delegated auth, and the live site's shop settles only its own sales | Host the standalone facilitator for testnet merchants |
 | Not on npm | Developers copy files today | Publish after a name check and a review of the exports |
 | Varial cannot sign a direct Take out | Varial users are the main audience. Varial signed every Create page step by hand, but it signs authorizations only for its own address. The console works around it with a one-time allowance (two approvals; run by a script on testnet, not yet clicked through in Varial) | An owner-only withdraw in the next contract version (only the owner's own signature, which Varial gives, so one approval), then wallets through Stellar Wallets Kit one by one, each tested with the real extension |

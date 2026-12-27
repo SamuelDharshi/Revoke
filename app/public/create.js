@@ -4,7 +4,8 @@
 // own network fee), and the explorer relays it. Every step's "done" state is
 // read back from the chain, not remembered by the page.
 import { allowanceSummary, checkAllowance, esc, isAccountId, isAddress, short, tok, withAccount } from "/console-lib.js";
-import { TESTNET, testKey, walletById } from "/wallet.js";
+import { TESTNET, agentKey, testKey, walletById } from "/wallet.js";
+import { itemLabel, resultHtml } from "/live.js";
 
 const $ = (id) => document.getElementById(id);
 const ACCOUNT_KEY = "revoke-account"; // the account the console pages show
@@ -22,6 +23,8 @@ let info = null; // { exists, xlm } for the wallet's address
 let account = null; // the account being set up
 let state = null; // /api/state for it
 let agentInfo = { address: null, exists: null };
+let browserAgent = null; // this browser's agent key (wallet.js agentKey), if it has one
+let lastBuy = ""; // the latest result of "Try your agent now", as HTML
 let busy = false;
 
 // ---------- messages ----------
@@ -224,7 +227,11 @@ function render() {
 
   mark("agent", s.agent, !s.create, "Create the account first");
   const granted = (state?.agents || []).filter((a) => a.grant);
+  // On a console with the test shop, an agent key kept in this browser lets
+  // the owner watch the allowance work at once (the last step).
+  const agentKeyNote = !cfg.shop ? "" : `<p class="note">To see your allowance at work right away, <button type="button" data-act="make-agent"${s.create ? disabled() : " disabled"}>${browserAgent ? "use this browser's agent key" : "make an agent key in this browser"}</button>, give it an allowance below, then let it buy from this site's test shop in the last step. It is a testnet key kept only in this browser: anyone who can use this browser can use it, and clearing this site's data deletes it.${browserAgent ? ` Its address: <span class="mono">${esc(short(browserAgent))}</span>.` : ""}</p>`;
   body("agent", `<p>${granted.length ? `Agents with an allowance: ${granted.map((a) => `<span class="mono">${esc(short(a.agent))}</span>`).join(", ")}. ` : ""}Your agent makes its own key and gives you only its address (G…). Any Stellar key works: for example, generate one with Stellar Laboratory (<a target="_blank" rel="noopener" href="https://lab.stellar.org/">lab.stellar.org</a>) and give its secret only to your agent, or run <span class="mono">stellar keys generate my-agent</span> if you use the Stellar CLI. The agent never holds your money; it signs, and your account checks every payment.</p>
+    ${agentKeyNote}
     <form class="grid-form" data-form="agent" novalidate>
       <label class="wide">Agent address<input name="agent" class="mono" placeholder="G…" spellcheck="false" autocomplete="off"></label>
       <div class="wide" data-agent-open></div>
@@ -257,8 +264,45 @@ function render() {
       <div class="codebox"><pre><code id="code-env">REVOKE_CONTRACT=${esc(account)}
 AGENT_SECRET=S…   # the secret of ${esc(agentAddr || "your agent's key")}${tokenLine}</code></pre><button type="button" class="copy" data-copy-from="code-env">Copy</button></div>
       <p>Then the agent pays with <span class="mono">payingFetch()</span> (see <a href="/console/start.html#developer">How to use it</a>), from the terminal with <span class="mono">stellar revoke pay &lt;url&gt;</span>, or as a tool in Claude or Cursor through the Revoke MCP server (<a href="/console/start.html#mcp">set up</a>).</p>
-      <div class="row"><a class="btn-link" href="${esc(withAccount("/console/", account))}">Open your account in the console →</a></div>`
+      <div class="row"><a class="btn-link" href="${esc(withAccount("/console/", account))}">Open your account in the console →</a></div>${tryAgentHtml()}`
     : `<p class="muted">Once an agent has an allowance, this step shows the two settings it needs.</p>`);
+}
+
+/** The last step's "Try your agent now": only on a console with the test shop, for this browser's agent key, while its allowance lasts. */
+function tryAgentHtml() {
+  const now = Date.now() / 1000;
+  const live = (state?.agents || []).some((a) => a.agent === browserAgent && a.grant && Number(a.grant.expires_at) > now);
+  if (!cfg.shop || !browserAgent || !live) return "";
+  const watched = cfg.watcher && state?.guardian === cfg.watcher;
+  return `<div class="try-agent" data-try-agent>
+      <p><b>Try your agent now.</b> This browser's agent key <span class="mono">${esc(short(browserAgent))}</span> buys from this site's test shop over x402, paying from your account. Your account's contract checks each payment against the allowance you set, and refuses what it does not allow.</p>
+      <div class="row">${cfg.shop.items.map((it) => `<button type="button" data-act="buy" data-item="${esc(it.id)}"${disabled()}>${esc(itemLabel(it))}</button>`).join("")}</div>
+      <p data-buy-result aria-live="polite">${lastBuy}</p>
+      ${watched ? `<p class="note">This site's watcher is your account's guardian: if your agent makes 3 payments within a minute, the watcher freezes the account. That is the automatic freeze at work. Unfreeze it in the console.</p>` : ""}
+    </div>`;
+}
+
+/** This browser's agent key buys one item: the console builds the payment, the key signs the account's authorization, the console pays over x402. */
+async function buyAsAgent(item) {
+  if (busy) return;
+  busy = true;
+  render();
+  const started = Date.now();
+  let r;
+  try {
+    toast(`<span class="muted">Your agent is paying…</span>`, true);
+    const city = Object.keys(cfg.shop?.cities || {})[0] || "";
+    const p = await postJSON("/api/wallet/agentpay/prepare", { account, agent: browserAgent, item });
+    const signature = await agentKey.signPreimage(p.preimage);
+    r = await postJSON("/api/wallet/agentpay/finish", { account, agent: browserAgent, item, city, entry: p.entry, expiration: p.expiration, signature });
+  } catch (err) {
+    r = { ok: false, item: cfg.shop?.items.find((x) => x.id === item), error: err.message };
+  }
+  r.secs = Math.max(1, Math.round((Date.now() - started) / 1000));
+  lastBuy = resultHtml(r, { shared: false });
+  toast("");
+  busy = false;
+  await reload();
 }
 
 /** The allowance in words, problems, and whether the agent's address exists yet. */
@@ -351,6 +395,15 @@ const actions = {
     history.replaceState(null, "", location.pathname);
     render();
   },
+  "make-agent": () => run("This browser's agent key is ready: give it an allowance below", async () => {
+    browserAgent = await agentKey.address(true);
+    toast(`<span class="muted">Getting test XLM for the agent key, so that it exists on Stellar…</span>`, true);
+    await postJSON("/api/friendbot", { address: browserAgent });
+    const input = document.querySelector('[data-form="agent"] input[name="agent"]');
+    if (input) input.value = browserAgent;
+    agentInfo = { address: null, exists: null };
+  }),
+  buy: (btn) => buyAsAgent(btn.dataset.item),
   "open-agent": () => run("Agent address opened", async () => {
     const r = await signAndSend("open", { destination: agentInfo.address, amount: 2 });
     agentInfo = { address: null, exists: null }; // look the address up again
@@ -401,6 +454,7 @@ document.addEventListener("input", (ev) => {
 });
 
 cfg = await fetch("/api/config").then((r) => r.json()).catch(() => cfg);
+if (cfg.shop && agentKey.has()) browserAgent = await agentKey.address().catch(() => null);
 if (localStorage.getItem(REMEMBER)) await connect(true);
 else await reload();
 setInterval(() => {

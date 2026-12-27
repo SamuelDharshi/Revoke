@@ -36,15 +36,15 @@ export function goods(body) {
   return esc(body.text || "");
 }
 
-/** One result as HTML: what happened, its transaction, and what was bought. */
-export function resultHtml(r) {
+/** One result as HTML: what happened, its transaction, and what was bought. `shared`: the payer is the account every visitor shares. */
+export function resultHtml(r, { shared = true } = {}) {
   const it = r.item || {};
   if (r.ok) {
     return `<span class="ok">Paid ${esc(it.price)} XLM to ${esc(it.merchant)}</span> in ${esc(r.secs)}s${r.tx ? ` · ${txLink(r.tx)}` : ""}` +
       (goods(r.body) ? `<br>${goods(r.body)}` : "");
   }
   if (r.busy) return `<span class="warn">${esc(r.error)}</span>`;
-  if (r.refused) return `<span class="bad">Refused by the contract</span>: ${esc(r.error)}. <span class="muted">No money moved.${refusalHint(r.error)}</span>`;
+  if (r.refused) return `<span class="bad">Refused by the contract</span>: ${esc(r.error)}. <span class="muted">No money moved.${shared ? refusalHint(r.error) : ""}</span>`;
   return `<span class="bad">Not paid</span>: ${esc(r.error || "the payment did not go through")}.`;
 }
 

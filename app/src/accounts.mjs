@@ -299,11 +299,7 @@ const addressOf = (sc) => {
  * @returns {{token: string, amount: bigint}}
  */
 export function checkTakeoutEntry(entry, { account, owner, tokens }) {
-  const c = entry?.credentials;
-  const cred = c?.type === "sorobanCredentialsAddressV2" ? c.addressV2 : c?.type === "sorobanCredentialsAddress" ? c.address : null;
-  if (!cred || addressOf(cred.address) !== account || cred.signature?.type !== "scvVoid") {
-    throw new Error("the authorization must be the account's own, with no signature yet");
-  }
+  ownUnsigned(entry, account);
   const fn = entry.rootInvocation?.function;
   if (fn?.type !== "sorobanAuthorizedFunctionTypeContractFn") throw new Error("only a token transfer can be taken out");
   const { contractAddress, functionName, args = [] } = fn.contractFn;
@@ -318,17 +314,56 @@ export function checkTakeoutEntry(entry, { account, owner, tokens }) {
   return { token, amount };
 }
 
-/** Step 1: build the transfer from `account` to its `owner`, sent by `agent`, and return the authorization the agent signs. */
-export async function prepareTakeout(account, owner, agent, token, amount) {
-  const tx = await transfer(agent, token, account, owner, amount);
-  if (rpc.Api.isSimulationError(tx.simulation)) throw new Error(`taking it out would fail: ${simReason(tx.simulation.error)}`);
+/** The entry must be `account`'s own authorization, not signed yet. */
+function ownUnsigned(entry, account) {
+  const c = entry?.credentials;
+  const cred = c?.type === "sorobanCredentialsAddressV2" ? c.addressV2 : c?.type === "sorobanCredentialsAddress" ? c.address : null;
+  if (!cred || addressOf(cred.address) !== account || cred.signature?.type !== "scvVoid") {
+    throw new Error("the authorization must be the account's own, with no signature yet");
+  }
+}
+
+/**
+ * An x402 payment that an agent key kept in the page signs: exactly `amount`
+ * (stroops) of `token`, from `account` to `payTo`, calling nothing else.
+ * Throws if the entry asks for anything more.
+ */
+export function checkPayEntry(entry, { account, payTo, token, amount }) {
+  ownUnsigned(entry, account);
+  const fn = entry.rootInvocation?.function;
+  if (fn?.type !== "sorobanAuthorizedFunctionTypeContractFn") throw new Error("only a token transfer can be paid");
+  const { contractAddress, functionName, args = [] } = fn.contractFn;
+  if (addressOf(contractAddress) !== token || String(functionName) !== "transfer" || args.length !== 3) {
+    throw new Error("only a transfer of the item's token can be paid");
+  }
+  if (scAddress(args[0]) !== account || scAddress(args[1]) !== payTo) throw new Error("the payment must go from the account to the item's merchant");
+  const paid = args[2]?.type === "scvI128" ? BigInt(scValToNative(args[2])) : -1n;
+  if (paid !== BigInt(amount)) throw new Error("the amount must be the item's price");
+  if ((entry.rootInvocation.subInvocations || []).length) throw new Error("a payment calls nothing else");
+}
+
+/**
+ * Build a transfer of `amount` from `account` to `to`, sent by `agent`, and
+ * return the account's authorization for `agent` to sign as its delegate,
+ * valid for `ledgers` ledgers.
+ */
+export async function prepareDelegated(account, to, agent, token, amount, { ledgers = 60, what = "taking it out" } = {}) {
+  const tx = await transfer(agent, token, account, to, amount);
+  if (rpc.Api.isSimulationError(tx.simulation)) {
+    // The token contract's error #10 means the account holds less than `amount`.
+    const why = /Error\(Contract, #10\)/.test(String(tx.simulation.error)) ? "the account holds less than that" : simReason(tx.simulation.error);
+    throw new Error(`${what} would fail: ${why}`);
+  }
   const entry = (tx.simulationData?.result?.auth || []).find((e) => addressOf((e.credentials.addressV2 ?? e.credentials.address)?.address) === account);
   if (!entry) throw new Error("the transfer needs no authorization from the account; refusing to continue");
-  const expiration = (await server.getLatestLedger()).sequence + 60; // about 5 minutes
+  const expiration = (await server.getLatestLedger()).sequence + ledgers;
   const delegated = buildWithDelegatesEntry({ entry, validUntilLedgerSeq: expiration, delegates: [{ address: agent }] });
   const preimage = buildAuthorizationEntryPreimage(delegated, expiration, PASSPHRASE);
   return { entry: entry.toXDR("base64"), expiration, preimage: preimage.toXDR("base64") };
 }
+
+/** Step 1: build the transfer from `account` to its `owner`, sent by `agent`, and return the authorization the agent signs (about 5 minutes). */
+export const prepareTakeout = (account, owner, agent, token, amount) => prepareDelegated(account, owner, agent, token, amount);
 
 /** Step 2: check the entry, put the agent's signature in, simulate, and return the transaction for the agent to sign. */
 export async function finishTakeout({ account, owner, agent, entry: entryXdr, expiration, signature: sig, tokens }) {

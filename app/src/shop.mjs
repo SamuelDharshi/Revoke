@@ -19,8 +19,13 @@
 // the agent to 10 XLM a day, 2 per payment and 3 payments a minute, at
 // merchants A and B only.
 import { paymentMiddleware, x402ResourceServer } from "@x402/express";
+import { x402Client, wrapFetchWithPayment } from "@x402/fetch";
+import { getEstimatedLedgerCloseTimeSeconds } from "@x402/stellar";
 import { ExactStellarScheme } from "@x402/stellar/exact/server";
-import { LIVE_ACCOUNT, LIVE_AGENT, NETWORK, TRY_MERCHANTS, XLM_SAC, hostedKey, toUnits } from "./config.mjs";
+import { authorizeEntry, buildWithDelegatesEntry, xdr } from "@stellar/stellar-sdk";
+import { checkPayEntry, prepareDelegated } from "./accounts.mjs";
+import { RevokeExactStellarScheme } from "./clientScheme.mjs";
+import { LIVE_ACCOUNT, LIVE_AGENT, NETWORK, PASSPHRASE, RPC_URL, TRY_MERCHANTS, XLM_SAC, hostedKey, server, toUnits } from "./config.mjs";
 import { makeFacilitator } from "./facilitator.mjs";
 import { payFor, payingFetch } from "./pay.mjs";
 
@@ -97,12 +102,15 @@ export async function headline(get = getJSON) {
   }
 }
 
+/** How long an x402 payment signature may live, in seconds. */
+const PAY_WINDOW = 120;
+
 /** The x402 routes for every item. */
 export function shopRoutes() {
   const routes = {};
   for (const it of ITEMS) {
     routes[`GET ${it.path}`] = {
-      accepts: [{ scheme: "exact", network: NETWORK, payTo: it.payTo, price: { amount: toUnits(it.price).toString(), asset: XLM_SAC }, maxTimeoutSeconds: 120 }],
+      accepts: [{ scheme: "exact", network: NETWORK, payTo: it.payTo, price: { amount: toUnits(it.price).toString(), asset: XLM_SAC }, maxTimeoutSeconds: PAY_WINDOW }],
       description: `${it.name} from ${it.merchant}`,
       mimeType: "application/json",
     };
@@ -120,6 +128,71 @@ export function mountShop(app) {
   // Never served to LIVE_ACCOUNT's agent (the contract refuses the payment); any other payer gets this.
   app.get("/shop/b/report", (_req, res) => res.json({ merchant: "Merchant B", item: "Premium report", text: "A test item priced at 3 XLM, to show a per-payment cap at work.", servedAt: new Date().toISOString() }));
   app.get("/shop/c/data", (_req, res) => res.json({ merchant: "Merchant C", item: "Data feed", text: "A test item from a merchant the live account's agent is not allowed to pay.", servedAt: new Date().toISOString() }));
+}
+
+const itemOf = (id) => {
+  const it = ITEMS.find((x) => x.id === id);
+  if (!it) throw new Error("unknown item");
+  return it;
+};
+const itemUrl = (it, origin, city) => {
+  const url = new URL(it.path, origin);
+  if (it.id === "weather" && CITIES[city]) url.searchParams.set("city", city);
+  return url;
+};
+const ledgersFor = async (secs) => Math.ceil(secs / (await getEstimatedLedgerCloseTimeSeconds(NETWORK, { url: RPC_URL })));
+
+// Buying as your own agent. The page keeps the agent's key and signs only
+// the account's authorization; this server builds the payment, checks what
+// the page signed, and pays the shop over x402. The key never leaves the page.
+
+/** Step 1: the authorization `agent` signs for `account` to buy item `id`. */
+export async function prepareAgentPay(account, agent, id) {
+  if (!shopOn) throw new Error("this console has no test shop");
+  const it = itemOf(id);
+  return prepareDelegated(account, it.payTo, agent, XLM_SAC, it.price, { ledgers: await ledgersFor(PAY_WINDOW), what: "this payment" });
+}
+
+/**
+ * Step 2: check the entry the page signed, then pay for the item over x402
+ * with it. Returns what livePay returns, and never throws for a refused payment.
+ */
+export async function agentPay({ account, agent, id, city, entry: entryXdr, expiration, signature: sig, origin }) {
+  if (!shopOn) throw new Error("this console has no test shop");
+  const it = itemOf(id);
+  const item = catalog().find((x) => x.id === id);
+  let entry;
+  try {
+    entry = xdr.SorobanAuthorizationEntry.fromXDR(String(entryXdr || ""), "base64");
+  } catch {
+    throw new Error("the authorization entry is not valid");
+  }
+  checkPayEntry(entry, { account, payTo: it.payTo, token: XLM_SAC, amount: toUnits(it.price) });
+  const until = Number(expiration);
+  const latest = (await server.getLatestLedger()).sequence;
+  if (!Number.isInteger(until) || until <= latest) throw new Error("this payment's signature has expired; try again");
+  if (until > latest + (await ledgersFor(PAY_WINDOW)) + 2) throw new Error(`the signature must end within ${PAY_WINDOW} seconds`);
+  const raw = String(sig || "");
+  const signature = /^[0-9a-f]{128}$/i.test(raw) ? Buffer.from(raw, "hex") : Buffer.from(raw, "base64");
+  if (signature.length !== 64) throw new Error("the agent key did not return a signature");
+  const signed = await authorizeEntry(
+    buildWithDelegatesEntry({ entry, validUntilLedgerSeq: until, delegates: [{ address: agent }] }),
+    async () => ({ signature, publicKey: agent }), // the SDK checks it against the payload
+    until, PASSPHRASE, agent,
+  );
+  // The x402 client builds the payment as usual; where it would sign, it
+  // takes the entry the page signed (same transfer; its own nonce).
+  const signer = {
+    address: account,
+    agent,
+    signAuthEntry: async () => { throw new Error("signed in the page only"); },
+    authorizeEntry: async () => signed,
+  };
+  const client = new x402Client()
+    .register(NETWORK, new RevokeExactStellarScheme(signer, { url: RPC_URL }))
+    .setSpendControls({ allowedAssets: [{ network: NETWORK, asset: XLM_SAC, maxAmountPerPayment: toUnits(it.price).toString() }] });
+  const r = await payFor(itemUrl(it, origin, city), wrapFetchWithPayment(fetch, client));
+  return { ok: r.ok, item, tx: r.tx, body: r.body, error: r.error ? String(r.error).replace(/^Revoke refused the payment: /, "") : undefined, refused: /Revoke refused the payment/.test(String(r.error || "")) };
 }
 
 let busy = false;

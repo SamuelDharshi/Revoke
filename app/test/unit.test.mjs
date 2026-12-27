@@ -446,6 +446,34 @@ test("take-out: a one-time key's authorization may only move money from the acco
   assert.throws(() => checkTakeoutEntry(entry({ sub: [entry().rootInvocation] }), ctx), /calls nothing else/);
 });
 
+test("buy as your agent: the page's agent key may sign only the item's exact payment to its merchant", async () => {
+  const { checkPayEntry } = await import("../src/accounts.mjs");
+  const merchant = Keypair.random().publicKey();
+  const other = Keypair.random().publicKey();
+  const mine = StrKey.encodeContract(Buffer.alloc(32, 9));
+  const ctx = { account: mine, payTo: merchant, token: XLM_SAC, amount: 1_000_000n };
+  const a = (x) => new Address(x).toScVal();
+  const i128 = (n) => sdk.nativeToScVal(n, { type: "i128" });
+  const entry = ({ creds = addressCreds(mine), token = XLM_SAC, fn = "transfer", args = [a(mine), a(merchant), i128(1_000_000n)], sub = [] } = {}) =>
+    new xdr.SorobanAuthorizationEntry({
+      credentials: creds,
+      rootInvocation: new xdr.SorobanAuthorizedInvocation({
+        function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+          new xdr.InvokeContractArgs({ contractAddress: new Address(token).toScAddress(), functionName: fn, args }),
+        ),
+        subInvocations: sub,
+      }),
+    });
+  assert.doesNotThrow(() => checkPayEntry(xdr.SorobanAuthorizationEntry.fromXDR(entry().toXDR("base64"), "base64"), ctx));
+  assert.throws(() => checkPayEntry(entry({ creds: addressCreds(StrKey.encodeContract(Buffer.alloc(32, 4))) }), ctx), /account's own/);
+  assert.throws(() => checkPayEntry(entry({ args: [a(mine), a(other), i128(1_000_000n)] }), ctx), /item's merchant/);
+  assert.throws(() => checkPayEntry(entry({ args: [a(other), a(merchant), i128(1_000_000n)] }), ctx), /item's merchant/);
+  assert.throws(() => checkPayEntry(entry({ args: [a(mine), a(merchant), i128(1_000_001n)] }), ctx), /item's price/);
+  assert.throws(() => checkPayEntry(entry({ token: USDC_SAC }), ctx), /item's token/);
+  assert.throws(() => checkPayEntry(entry({ fn: "approve" }), ctx), /item's token/);
+  assert.throws(() => checkPayEntry(entry({ sub: [entry().rootInvocation] }), ctx), /calls nothing else/);
+});
+
 test("buildGrant: the allowance's token must be one this console knows", () => {
   const m = Keypair.random().publicKey();
   assert.equal(buildGrant({ budget: "1", perCall: "1", merchants: [`${m}:1`], token: USDC_SAC }).token, USDC_SAC);

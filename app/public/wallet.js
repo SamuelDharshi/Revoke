@@ -185,6 +185,40 @@ export async function oneTimeKey() {
   };
 }
 
+const AGENT_KEY = "revoke-agent-key";
+/**
+ * An agent key kept in this browser, so an owner can watch their own
+ * allowance at work: it buys from the console's test shop, paying from the
+ * owner's account. It is not a wallet: it signs only the account's
+ * authorization for one payment, which the console builds and checks
+ * (src/shop.mjs). Its secret never leaves this browser.
+ */
+export const agentKey = {
+  has: () => Boolean(localStorage.getItem(AGENT_KEY)),
+  /** Its address; `make` creates the key if this browser has none yet. */
+  async address(make = false) {
+    const S = await stellarSdk();
+    let secret = localStorage.getItem(AGENT_KEY);
+    if (!secret) {
+      if (!make) return null;
+      secret = S.Keypair.random().secret();
+      localStorage.setItem(AGENT_KEY, secret);
+    }
+    return S.Keypair.fromSecret(secret).publicKey();
+  },
+  /** The base64 signature of sha256(preimage), for a Soroban authorization. */
+  async signPreimage(preimage) {
+    const secret = localStorage.getItem(AGENT_KEY);
+    if (!secret) throw new Error("This browser has no agent key");
+    const kp = (await stellarSdk()).Keypair.fromSecret(secret);
+    return toBase64(kp.sign(new Uint8Array(await crypto.subtle.digest("SHA-256", fromBase64(preimage)))));
+  },
+  /** Delete the key from this browser. */
+  forget() {
+    localStorage.removeItem(AGENT_KEY);
+  },
+};
+
 /** Every wallet the console knows, Varial first. */
 export const WALLETS = [varial, testKey];
 export const walletById = (id) => WALLETS.find((w) => w.id === id) || varial;

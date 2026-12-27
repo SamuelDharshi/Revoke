@@ -46,6 +46,12 @@ signed for a smart account.
   console, so with Varial the console takes the money out through a one-time
   allowance, approved in two steps (run by a script on testnet, not yet
   clicked through in Varial; see *Limitations*).
+- **Try your agent now**, the Create page's last step: make an agent key in
+  your browser, give it an allowance, and watch it buy from the site's test
+  shop over x402, paying from your own account under your own limits. A
+  payment within them goes through; one outside them is refused, with the
+  reason. The key stays in your browser: the site builds each payment and
+  the key signs only the account's authorization.
 
 The same app runs on your machine with `cd app && npm install && npm run
 explorer` at <http://localhost:4000>. `npm run quickstart && npm start` sets
@@ -82,6 +88,7 @@ agent's ordinary key without giving it the funds.
 | Explorer: every agent, payment and policy change, labelled by rail, on a landing page plus owner console pages | ✅ `http://localhost:4000` (console at `/console/`) |
 | Owner console in the explorer: grant, revoke, freeze, unfreeze, accept or dispute escrow deals, add money and take it out | ✅ in **Try as demo**, with the owner key `npm run setup` wrote to `app/.env` (that account only), or signed by the owner's wallet: the browser test key, which took money out for real on the live site, or Varial (formerly Freighter), which cannot sign a direct *Take out*, so the console takes money out through a one-time allowance instead (run by a script through a local console and through the live site, not yet clicked through in Varial; Freeze and Unfreeze not yet tried in Varial); refuses requests from other websites |
 | **Create an account with a wallet** (`/console/create.html`): test XLM from friendbot, then create the account from the code already on testnet, add money, turn on escrow and give an agent an allowance, each one transaction the wallet signs | ✅ clicked through by hand in Varial on the live site on 26 December 2026, each approval by the account's owner, a team member; also run end to end by a browser test with a stand-in wallet holding a throwaway key, and on the live site with the browser test key in headless Chrome (hashes below) |
+| **Your own agent on the Create page** (a console with the test shop, such as the live site): an agent key made and kept in the browser gets an allowance from the owner, then buys from the test shop over x402, paying from the owner's account | ✅ clicked through by a script in headless Chrome with the browser test key, on a console started with the test shop on (hashes below); a browser test checks the page's signature against the live site; not yet clicked through by hand |
 | **Test key wallet**: no wallet to install. The page makes a Stellar key, keeps it in the browser and signs with it, for testnet only | ✅ `public/wallet.js`; it refuses other networks and other addresses, and its secret can be copied for the CLI |
 | **Live payments on the hosted site**: visitors make the site's agent pay test merchants from the site's own account (live weather from Open-Meteo, the top Hacker News story), and watch the contract refuse a payment over the cap or to a merchant not on the list | ✅ <https://revoke-stellar.vercel.app>, real testnet payments (hashes below); the owner key is not on the host |
 | One console for many Revoke accounts: the account `npm run setup` made (**Try as demo**) and accounts created on the Create page, each with its own events, watcher and alerts | ✅ up to 25; the console refuses contracts that do not run the Revoke account code |
@@ -94,7 +101,7 @@ agent's ordinary key without giving it the funds.
 | Duplicate guard: the same paid GET within 10 minutes is answered from memory instead of paying again | ✅ in the x402 client |
 | Stellar CLI plugin (`stellar revoke …`) for agent checkout and owner controls | ✅ |
 | **Setup with Node only** (`npm run quickstart`): fresh keys with friendbot XLM, an account deployed from the account code already on testnet, its allowance and escrow through the public escrow contract with a judge key of your own; then `npm start` | ✅ run end to end on testnet on 25 December 2026 (UTC) from a clean copy, account [`CBCI6AIA…`](https://stellar.expert/explorer/testnet/contract/CBCI6AIAH7JGH4THCCXQGCMPLHUUIEMXI624QIRNRBBDH4GMXJYU5A52), every transaction signed by the keys quickstart made: x402 and escrow payments, refused payments, a dispute, and the judge's refund |
-| JavaScript unit tests and lint, and a GitHub Actions workflow that runs both test suites, lints the JavaScript and builds the contracts | ✅ 37 tests, `npm test`; ESLint's recommended rules, `npm run lint` |
+| JavaScript unit tests and lint, and a GitHub Actions workflow that runs both test suites, lints the JavaScript and builds the contracts | ✅ 38 tests, `npm test`; ESLint's recommended rules, `npm run lint` |
 | Browser tests (`npm run test:browser`): Try as demo, every page at desktop and phone width, the wallet flow with a stand-in wallet, the test key wallet, a busy testnet, accessibility (names, contrast, keyboard focus, tap targets) | ✅ 6 suites, owner and wallet requests answered inside the test browser; pass against a console with the shared account's owner key, and against the live site (view only there, so the 3 checks that need an owner key are skipped); GitHub Actions runs them too, when started by hand ([`browser.yml`](.github/workflows/browser.yml)) |
 | Live payment test (`npm run test:live`): pays on the live site from the landing page and the console, asks for two payments the contract refuses, and checks each result on the page, on Horizon and in the payments table | ✅ passes against the live site; each run spends 0.3 test XLM of the site's own account |
 | Stellar wallets other than Varial (xBull, LOBSTR, …), passkey sign-in | ❌ **not done** (the browser test key covers testnet), see *Limitations* |
@@ -194,6 +201,29 @@ Clicking through in Varial also found a bug: on the live site, the
 allowance's Merchants box was
 empty, so the owner pasted the two merchant addresses by hand. The box now
 fills in Merchants A and B there too.
+
+### Your own agent buys on the Create page
+
+The Create page's last step lets the owner's own agent buy from the test
+shop: an agent key made and kept in the browser signs the account's
+authorization for one payment, and the console builds the payment, checks
+what was signed and pays the shop over x402. On 26 December 2026 a script
+clicked it through in headless Chrome, on a console on a team member's
+computer started with the test shop on (its facilitator: the local test
+facilitator `GBYP6AAF…`). The owner was the browser test key; the agent key
+was made in the same browser:
+
+| Step | Signed by | Transaction |
+|---|---|---|
+| Create account `CDQYYD7F…` | the browser test key | [`943f9308…`](https://stellar.expert/explorer/testnet/tx/943f9308bf3d13ce3a54524d771267c177dc39eb91b885c4a19c5d13504a7ab8) |
+| Add 20 XLM | the browser test key | [`21636812…`](https://stellar.expert/explorer/testnet/tx/216368127bc6f4c0e189ad49f484c0df06a3f2f93f919284d4059d8c2f85e3e2) |
+| Allowance for the agent key `GCELKRSX…`: 10 XLM a day, 2 per payment, 3 a minute, Merchants A and B | the browser test key | [`ccd14777…`](https://stellar.expert/explorer/testnet/tx/ccd147774de87ad4608b46dcf747cc2b309c5b84d7b59a59a9b251f002476d15) |
+| The agent buys the weather: 0.1 XLM from the account to Merchant A, over x402 | the agent key signed the account's authorization; the facilitator sent it and paid the fee | [`46bb1d0a…`](https://stellar.expert/explorer/testnet/tx/46bb1d0a30ae84d0b624355374d274db1a4bc8daa8d8e8610bd340b322a3e22c) |
+
+The same run asked for the 3 XLM report ("3 is over the 2 per-payment cap")
+and Merchant C's feed ("this merchant is not on the agent's allowed list").
+The contract refused both when the payment was simulated, so nothing was
+sent.
 
 ### Current deployment: account with escrow
 
@@ -426,7 +456,7 @@ every step has worked. To settle the disputed deal afterwards:
 ```bash
 # 1. Tests
 cargo test                   # 51 contract tests (account 36, escrow 15)
-(cd app && npm install && npm test && npm run lint)   # 37 JavaScript tests, no network; then ESLint (Node 22.13+)
+(cd app && npm install && npm test && npm run lint)   # 38 JavaScript tests, no network; then ESLint (Node 22.13+)
 
 # 2. App
 cd app
@@ -473,7 +503,8 @@ choice screen, every page at desktop and phone width, the wallet flow with a
 stand-in wallet (including *Take out* through a one-time key, and the clean-up
 when the transfer is refused), the
 test key wallet (the page's own code signs, and the test
-checks the signatures), a busy testnet, and accessibility: every control
+checks the signatures) and the Create page's agent key buying as the
+owner's own agent (on a console with the test shop), a busy testnet, and accessibility: every control
 named in Chrome's accessibility tree, text contrast (WCAG AA), a visible
 focus ring that Tab never loses, nothing left under the sticky header, and
 tap targets on a phone. Every owner and wallet request is
@@ -915,6 +946,13 @@ An accessibility suite added to the browser tests found these, also fixed:
   on 23 January 2027 (20:32 UTC), after which payments need a new allowance
   from the owner; the Varial account's on 25 January 2027; the live
   account's on 26 March 2027.
+- **Your own agent on the website pays only while you click.** The Create
+  page's agent key buys from the test shop when you press a button; no agent
+  runs on its own for you on the live site. The key lives only in that
+  browser: clearing the site's data deletes it (the allowance stays on chain
+  until it ends or you revoke it). The test shop runs only on a console that
+  has its facilitator key (`HOSTED_FACILITATOR_SECRET`), such as the live
+  site, so a local console does not offer this step unless you set one.
 - **Testnet only, unaudited.** The demo uses native XLM by default so it
   runs with friendbot funds alone. `--asset testdollar` runs the same flow with
   a trustline asset. `--asset usdc` uses Circle's testnet USDC
@@ -957,8 +995,9 @@ An accessibility suite added to the browser tests found these, also fixed:
   passkey needs a new account contract that checks WebAuthn signatures.
 - **The live site holds three narrow keys, and no owner key.**
   <https://revoke-stellar.vercel.app> runs the same explorer with no
-  `app/.env`. Its agent pays only from the site's own account, and Try as
-  demo is view only there. Its watcher looks only when something calls it:
+  `app/.env`. Its own agent key pays only from the site's own account (a
+  visitor's agent key, made on the Create page, stays in the visitor's
+  browser), and Try as demo is view only there. Its watcher looks only when something calls it:
   while someone has the account open in the console, or when the scheduled
   check calls `/api/watch`. That check is set to every 5 minutes on GitHub
   Actions, but by 26 December 2026, 20:40 UTC, GitHub had started it on

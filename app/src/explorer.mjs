@@ -26,7 +26,7 @@ import {
   ACCOUNT_WASM_HASH, DEFAULT_JUDGE, ESCROW_CONTRACT, LIVE_ACCOUNT, LIVE_AGENT, LIVE_FACILITATOR, LIVE_START_LEDGER, LIVE_WATCHER, PASSPHRASE, ROOT, TOKEN_SYMBOL,
   TRY_ACCOUNT, TRY_AGENT, TRY_FACILITATOR, TRY_MERCHANTS, TRY_START_LEDGER, fromUnits, hostedKey, key, knownTokens, optional, publicKeyOf, server, symbolOf,
 } from "./config.mjs";
-import { CITIES, catalog, liveOn, livePay, mountShop, shopFacilitator, shopOn } from "./shop.mjs";
+import { CITIES, agentPay, catalog, liveOn, livePay, mountShop, prepareAgentPay, shopFacilitator, shopOn } from "./shop.mjs";
 import { findBursts, recentSpends } from "./watch.mjs";
 import { buildGrant, fund as fundAsOwner, send, withdraw as withdrawAsOwner } from "./revokeClient.mjs";
 import { getDeal, relay } from "./escrow.mjs";
@@ -463,6 +463,8 @@ app.get("/api/config", (_req, res) => json(res, {
   tryAccount: envAccount || (liveOn ? LIVE_ACCOUNT : TRY_ACCOUNT),
   // Live payments from LIVE_ACCOUNT's agent (src/shop.mjs), when this console makes them.
   live: liveOn ? { account: LIVE_ACCOUNT, agent: LIVE_AGENT, items: catalog(), cities: Object.fromEntries(Object.entries(CITIES).map(([k, [name]]) => [k, name])) } : null,
+  // The test shop (src/shop.mjs), when this console runs it: an owner's own agent key, kept in the page, can buy there.
+  shop: shopOn ? { items: catalog(), cities: Object.fromEntries(Object.entries(CITIES).map(([k, [name]]) => [k, name])) } : null,
   trySigning: Boolean(envAccount && process.env.OWNER_SECRET),
   // The merchants to fill in a new allowance, and where they come from ("env" or "shop").
   ...startMerchants(),
@@ -806,6 +808,36 @@ app.post("/api/wallet/takeout/finish", async (req, res) => {
       tokens: new Set(knownTokens().map((k) => k.contract)),
     });
     json(res, { xdr, networkPassphrase: PASSPHRASE });
+  } catch (e) {
+    fail(res, e);
+  }
+});
+
+// Buying from the test shop as the owner's own agent: the page keeps the
+// agent's key and signs only the account's authorization (src/shop.mjs).
+const agentKeyOf = (agent) => {
+  if (!StrKey.isValidEd25519PublicKey(String(agent))) throw new Error("the agent key must be a Stellar address (G…)");
+  return String(agent);
+};
+app.post("/api/wallet/agentpay/prepare", async (req, res) => {
+  try {
+    const b = req.body || {};
+    const t = await trackerFor(req);
+    json(res, { ...(await prepareAgentPay(t.id, agentKeyOf(b.agent), String(b.item || ""))), networkPassphrase: PASSPHRASE });
+  } catch (e) {
+    fail(res, e);
+  }
+});
+app.post("/api/wallet/agentpay/finish", async (req, res) => {
+  try {
+    const b = req.body || {};
+    const t = await trackerFor(req);
+    const r = await agentPay({
+      account: t.id, agent: agentKeyOf(b.agent), id: String(b.item || ""), city: String(b.city || ""),
+      entry: b.entry, expiration: b.expiration, signature: b.signature, origin: liveOrigin(req),
+    });
+    if (r.tx) { t.polledAt = 0; t.balanceCache.at = 0; } // the next read shows the payment at once
+    json(res, r);
   } catch (e) {
     fail(res, e);
   }

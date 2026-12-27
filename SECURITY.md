@@ -39,6 +39,13 @@ the page, could read it. It signs for testnet only and refuses other networks
 and other addresses. The pages escape text that comes from merchants and
 link only `http(s)` addresses, to keep other scripts off the page.
 
+The agent key that the Create page can make (to try your own agent on the
+test shop) is kept the same way, under its own name. It can do only what
+its allowance lets it: it signs the account's authorization for one payment
+that the console built, and the console checks that the authorization pays
+exactly the item's price to the item's merchant, and nothing else, before it
+pays the shop. Its secret never leaves the page.
+
 ## The console's web routes
 
 - Owner actions, wallet relays and live payments need a custom header, a
