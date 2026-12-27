@@ -29,7 +29,12 @@ clients a pay tool. Merchants keep the official x402 middleware and point it
 at Revoke's facilitator, because the official facilitator rejects payments
 signed for a smart account.
 
-**Who it's for:** anyone running an AI agent that pays for things.
+**Who it's for:** anyone running an AI agent that pays for things:
+developers whose agents buy API data over x402, people who let Claude, Cursor
+or another MCP client spend for them, agent platforms that should not hold
+their customers' money, and API sellers who want agent customers. Who to reach
+first and how is in the team's [go-to-market notes](docs/go-to-market.md);
+nobody outside the team uses Revoke yet.
 
 **Quick look:** open <https://revoke-stellar.vercel.app>.
 
@@ -1141,7 +1146,8 @@ app/README.md               the package's own README (library, MCP server, facil
 .github/workflows/browser.yml runs the browser tests in headless Chrome, when started by hand
 .github/workflows/watch.yml asks the live site's watcher to look: set to every 5 minutes, or run by hand
 SECURITY.md                 threat model, the live site's keys, how to report a problem
-docs/                       drafts: a launch post and go-to-market notes (not posted)
+docs/go-to-market.md        who it is for, who to reach first, pricing ideas (a plan, not launched)
+docs/launch-post.md         draft launch post (not posted)
 ```
 
 ## License
