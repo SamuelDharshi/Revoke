@@ -8,7 +8,7 @@
 
 **An allowance for your AI agent that you can take back instantly.**
 
-- **Demo video (8 min):** <https://youtu.be/rH_wOparfKA>
+- **Demo video (4 min):** <https://youtu.be/rH_wOparfKA>
 - **Live site (testnet):** <https://revoke-stellar.vercel.app>
 - **npm:** [`revoke-stellar`](https://www.npmjs.com/package/revoke-stellar) (the library, the `stellar revoke` CLI and the MCP server)
 - **Built on:** Stellar, Soroban, Protocol 27 "Zipper" delegated auth, x402
@@ -194,10 +194,7 @@ More deployments and transactions, each labelled by who signed, are in
 | JavaScript unit tests and lint, and a GitHub Actions workflow that runs both test suites, lints the JavaScript and builds the contracts | ✅ 38 tests, `npm test`; ESLint's recommended rules, `npm run lint` |
 | Browser tests (`npm run test:browser`): Try as demo, every page at desktop and phone width, the wallet flow with a stand-in wallet, the test key wallet, a busy testnet, accessibility (names, contrast, keyboard focus, tap targets) | ✅ 6 suites, owner and wallet requests answered inside the test browser; pass against a console with the shared account's owner key, and against the live site (view only there, so the 3 checks that need an owner key are skipped); GitHub Actions runs them too, when started by hand ([`browser.yml`](.github/workflows/browser.yml)) |
 | Live payment test (`npm run test:live`): pays on the live site from the landing page and the console, asks for two payments the contract refuses, and checks each result on the page, on Horizon and in the payments table | ✅ passes against the live site; each run spends 0.3 test XLM of the site's own account |
-| Stellar wallets other than Varial (xBull, LOBSTR, …), passkey sign-in | ❌ **not done** (the browser test key covers testnet), see *Limitations* |
-| **MPP payments** | ❌ **not done**, see *Limitations* |
-| **Noir proof that a payment followed the policy** | ❌ **not done** |
-| `queryEvents` indexing | ⚠️ uses `getEvents`, see *Limitations* |
+
 
 ## On-chain evidence (Stellar testnet)
 
