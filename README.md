@@ -27,7 +27,8 @@
   - a **rate limit** (at most N payments in any window);
   - **one token** and an **expiry date**.
 - A payment inside the limits settles in seconds. One outside them is **refused, with the reason, and no money moves**.
-- The owner can **freeze all agents** or **revoke** one, in one transaction.
+- **One account, many agents:** each agent has its own key, allowance and spending count.
+- The owner can **freeze all agents** or **revoke** one while the others keep working, in one transaction.
 
 ## Why now
 
@@ -49,7 +50,8 @@ Nobody outside the team uses Revoke yet. Who to reach first, and how, is in the 
 
 ## Features
 
-- **Smart account with allowances:** grant, scope, expire and revoke per agent; several agents per account.
+- **Smart account with allowances:** grant, scope, expire and revoke per agent.
+- **Many agents per account:** each with its own key, rules and spending count; revoke one without touching the others ([proof below](#proof-on-stellar-expert-two-agents-one-account)).
 - **Freeze and revoke:** one transaction each. An optional **guardian (watcher) key** freezes on a burst of payments and can never spend.
 - **x402 from a smart account:** a facilitator that accepts delegate-signed payments (the official one rejects them).
 - **Escrow with a judge:** the agent pays into a deal and checks the answer; a bad answer is disputed and the judge decides.
@@ -116,6 +118,34 @@ any 60 seconds, 30 days, only Merchant A (0.15 a day) and Merchant B (5 a day).
 | Owner revokes the agent | ✅ allowance gone | [`c2db5fb6…`](https://stellar.expert/explorer/testnet/tx/c2db5fb6a175bd1af42c80ae5a9c4c0e4d1f3c7a2dcfb9e1cef5dcd21638b6b9) |
 
 ![A payment on Stellar Expert](docs/images/screenshot-stellar-expert-payment.jpg)
+
+## Proof on Stellar Expert: two agents, one account
+
+Recorded on the live site on 28 December 2026 (UTC) with another new account,
+[`CCXYQQNU…VODZQ`](https://stellar.expert/explorer/testnet/contract/CCXYQQNUZOOY4CGLJFKMXCV3YQXCDSCBJC4NCDFAQFTM755FGS3VODZQ).
+The same script drove the Create page and the console in headless Chrome, and
+every owner step was signed by the browser test key.
+
+- **Agent 1** is the browser's agent key. Its allowance: 1 XLM a day, at most 0.25 per payment, at most 3 payments in any 60 seconds, Merchants A and B (5 a day each).
+- **Agent 2** is a separate key the script generated and funded with friendbot. Its allowance: 0.5 XLM a day, at most 0.15 per payment, at most 3 payments in any 60 seconds, Merchant A only (0.5 a day). Agent 2 paid from a terminal with the `stellar revoke` CLI (`app/bin/stellar-revoke.mjs pay <url>`, with `REVOKE_CONTRACT` and its own `AGENT_SECRET`), and the site's facilitator submitted its payment.
+
+Each hash was checked as successful on Horizon.
+
+| Step | Result | Transaction |
+|---|---|---|
+| Owner gives agent 1 its allowance | ✅ | [`f005b983…`](https://stellar.expert/explorer/testnet/tx/f005b9836e462bdfe6abf261c6748a61490658a71376509d5a4fd1787484c6ea) |
+| Owner gives agent 2 a smaller allowance | ✅ | [`11377aeb…`](https://stellar.expert/explorer/testnet/tx/11377aebc807b8b3fb52dbf4d0f22c17f19b7c5385321ee7b3cecaa0b844f109) |
+| Agent 1 buys the weather from Merchant A, 0.1 XLM | ✅ paid | [`3ee8559f…`](https://stellar.expert/explorer/testnet/tx/3ee8559f509e615440879e28d9a47c031f274dd73e06a34815719b8f856aea62) |
+| Agent 2 (CLI) buys the weather from Merchant A, 0.1 XLM | ✅ paid | [`fd1feafd…`](https://stellar.expert/explorer/testnet/tx/fd1feafdd35c685543a58b90f5f5d0d8cf5265186eb3e7120e14ab3a46cc7d40) |
+| Agent 2 (CLI) tries a headline from Merchant B | ❌ "this merchant is not on the agent's allowed list" | none: no money moved |
+| Owner revokes agent 2 only | ✅ agent 2's allowance gone | [`bf7e7b52…`](https://stellar.expert/explorer/testnet/tx/bf7e7b52fa9108d3c8f1678abb6c4e97adfd1d04d3f89b3cb7ee7df3d8786939) |
+| Agent 2 (CLI) tries to pay again | ❌ "this agent has no allowance (never granted, or revoked)" | none |
+| Agent 1 buys a headline from Merchant B, 0.2 XLM | ✅ paid: agent 1 was not affected | [`39b5c9b6…`](https://stellar.expert/explorer/testnet/tx/39b5c9b66e8abe028a943a7598d863f12bf0bc9510d314f47e8317f5558ad0f4) |
+
+| | |
+|---|---|
+| ![Two agents with their own limits on the Agents page](docs/images/screenshot-two-agents.jpg) | ![Agent 2 pays and is refused from the terminal](docs/images/screenshot-agent2-cli.jpg) |
+| **Two agents, two sets of rules:** each one's spending is tracked on its own | **Agent 2 in a terminal:** paid at Merchant A, refused at Merchant B (real CLI output; its secret is hidden) |
 
 More deployments and transactions, each labelled by who signed, are in
 [On-chain evidence](#on-chain-evidence-stellar-testnet) below.
