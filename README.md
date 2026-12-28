@@ -8,9 +8,14 @@
 
 **An allowance for your AI agent that you can take back instantly.**
 
+- **Demo video (8 min):** <https://youtu.be/rH_wOparfKA>
 - **Live site (testnet):** <https://revoke-stellar.vercel.app>
 - **npm:** [`revoke-stellar`](https://www.npmjs.com/package/revoke-stellar) (the library, the `stellar revoke` CLI and the MCP server)
 - **Built on:** Stellar, Soroban, Protocol 27 "Zipper" delegated auth, x402
+
+[![Watch the demo video: setup, every rule, two agents, proof on Stellar Expert](https://img.youtube.com/vi/rH_wOparfKA/maxresdefault.jpg)](https://youtu.be/rH_wOparfKA)
+
+*The demo video: an end user sets up an account and an agent on the live site, every rule is tested live, two agents share one account, and every step is checked on Stellar Expert.*
 
 ## The problem
 
@@ -152,6 +157,7 @@ More deployments and transactions, each labelled by who signed, are in
 
 ## Try it
 
+- **Watch first:** the [8-minute demo video](https://youtu.be/rH_wOparfKA) shows every step below on the live site.
 - **In two minutes:** open <https://revoke-stellar.vercel.app>, press **Buy the weather** (paid), then **Pay a merchant it may not pay** (refused). Each result links its transaction.
 - **Your own account:** press **Create your account**, use the Varial wallet or a test key in your browser, give your agent an allowance, and try every rule yourself in **Try your agent now**.
 - **On your machine:** `cd app && npm install && npm run explorer` serves the same app at <http://localhost:4000>. `npm run quickstart && npm start` sets up a test account with Node alone (no Rust) and runs the merchants and the agent. Full steps are in [How to run](#how-to-run).

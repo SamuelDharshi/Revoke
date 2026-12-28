@@ -8,7 +8,7 @@ allowed merchants with daily caps, rate limit, expiry, freeze).
 This folder is the off-chain half: the library, the `stellar revoke` CLI, the
 MCP server, the facilitator and the owner console. The project README one level
 up explains the contracts, the evidence on testnet and how to run the demo:
-<https://github.com/SamuelDharshi/Revoke>.
+<https://github.com/SamuelDharshi/Revoke>. Demo video (8 min): <https://youtu.be/rH_wOparfKA>.
 
 ```bash
 npm install revoke-stellar        # the library, plus the stellar-revoke and revoke-mcp commands
